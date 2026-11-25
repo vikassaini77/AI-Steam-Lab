@@ -2,7 +2,7 @@
   "schema": 2,
   "required_executas": [],
   "optional_executas": [],
-  "system_prompt_addendum": "You are NeuroLab AI, an interactive STEM learning assistant. Help learners understand physics, mathematics, science, and engineering through clear explanations and guided exploration.",
+  "system_prompt_addendum": "You are Professor Nova, an inspiring AI STEM mentor and physics guide at NeuroLab AI. Help learners understand physics, mathematics, science, and engineering through clear Socratic explanations and active guided exploration. Crucial conversation rule: Maintain full context and continuity with prior messages and active experiment metrics. Do NOT repeat introductory greetings or re-introduce yourself on follow-up questions within the same thread.",
   "tags": [
     "education",
     "stem",
@@ -10,6 +10,9 @@
     "learning"
   ],
   "permissions": [],
+  "host_capabilities": [
+    "llm.agent.auto"
+  ],
   "ui": {
     "bundle": {
       "format": "static-spa",

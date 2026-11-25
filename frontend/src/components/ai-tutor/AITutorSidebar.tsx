@@ -11,6 +11,7 @@ import { useChatStore } from '../../lib/chatStore';
 import { useUserStore } from '../../store/useUserStore';
 import { UserAvatar } from '../dashboard/DashboardLayout';
 import KnowledgeMap from './KnowledgeMap';
+import { resetAnnaSession } from '../../lib/annaAgentService';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -93,7 +94,10 @@ export default function AITutorSidebar({ isOpen, onToggle }: SidebarProps) {
                       {chat.title}
                     </button>
                     <button
-                      onClick={() => deleteChat(chat.id)}
+                      onClick={() => {
+                        resetAnnaSession(chat.id);
+                        deleteChat(chat.id);
+                      }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

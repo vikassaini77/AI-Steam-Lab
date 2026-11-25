@@ -6,6 +6,7 @@ import type { Message } from '../../lib/chatStore';
 import ReactMarkdown from 'react-markdown';
 import { getApiBaseUrl, getAuthHeaders } from '../../lib/api';
 import { pushNotification } from '../../lib/notificationStore';
+import { isAnnaAgentAvailable, getOrCreateAnnaSession, runAnnaTurn } from '../../lib/annaAgentService';
 
 interface SpeechRecognitionResultItem {
   transcript: string;
@@ -32,7 +33,7 @@ interface SpeechRecognitionLike {
 }
 
 export default function AITutorPanel() {
-  const { chats = [], activeChatId, addMessage, updateMessage, createNewChat, setMessages, botName, botVoiceURI } = useChatStore();
+  const { chats = [], activeChatId, addMessage, updateMessage, createNewChat, setMessages, setSessionUuid, botName, botVoiceURI } = useChatStore();
   const currentChat = chats.find(c => c.id === activeChatId);
   const messages = useMemo(() => currentChat?.messages || [], [currentChat?.messages]);
 
@@ -328,6 +329,50 @@ export default function AITutorPanel() {
         /* ignore invalid local storage state */
       }
 
+      const aiMessageId = targetAiMessageId || (Date.now() + 1);
+      
+      if (!targetAiMessageId) {
+        const initialAiMessage: Message = {
+          id: aiMessageId,
+          text: '',
+          sender: 'ai',
+          timestamp: new Date().toISOString()
+        };
+        addMessage(activeChatId, initialAiMessage);
+      }
+      
+      setIsTyping(false);
+
+      // ── Anna Host Agent Runtime Integration ──
+      // Reuses the active session across turns; restores across page refreshes via app_session_uuid
+      if (isAnnaAgentAvailable()) {
+        try {
+          const isFollowUp = historyToUse.length > 0;
+          const session = await getOrCreateAnnaSession(
+            activeChatId,
+            currentChat?.app_session_uuid,
+            (uuid) => setSessionUuid(activeChatId, uuid)
+          );
+
+          if (session) {
+            let fullText = '';
+            await runAnnaTurn(
+              session,
+              userPrompt,
+              isFollowUp,
+              experimentState,
+              (chunk) => {
+                fullText += chunk;
+                updateMessage(activeChatId, aiMessageId, fullText);
+              }
+            );
+            return;
+          }
+        } catch (annaErr) {
+          console.warn('[AnnaAgent] Host agent turn failed; falling back to backend stream:', annaErr);
+        }
+      }
+
       const apiHost = getApiBaseUrl();
       const headers = await getAuthHeaders();
 
@@ -345,20 +390,6 @@ export default function AITutorPanel() {
       });
 
       if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-      const aiMessageId = targetAiMessageId || (Date.now() + 1);
-      
-      if (!targetAiMessageId) {
-        const initialAiMessage: Message = {
-          id: aiMessageId,
-          text: '',
-          sender: 'ai',
-          timestamp: new Date().toISOString()
-        };
-        addMessage(activeChatId, initialAiMessage);
-      }
-      
-      setIsTyping(false);
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder('utf-8');

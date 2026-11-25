@@ -13,6 +13,7 @@ export interface ChatSession {
   title: string;
   messages: Message[];
   updatedAt: string;
+  app_session_uuid?: string;
 }
 
 interface ChatState {
@@ -25,6 +26,7 @@ interface ChatState {
   updateMessage: (chatId: string, messageId: number, newText: string) => void;
   updateTitle: (chatId: string, title: string) => void;
   setMessages: (chatId: string, newMessages: Message[]) => void;
+  setSessionUuid: (chatId: string, uuid: string | undefined) => void;
   botName: string;
   setBotName: (name: string) => void;
   botVoiceURI: string;
@@ -123,6 +125,21 @@ export const useChatStore = create<ChatState>()(
             }
             return chat;
           }).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        }));
+      },
+
+      setSessionUuid: (chatId, uuid) => {
+        set((state) => ({
+          chats: state.chats.map(chat => {
+            if (chat.id === chatId) {
+              return {
+                ...chat,
+                app_session_uuid: uuid,
+                updatedAt: new Date().toISOString()
+              };
+            }
+            return chat;
+          })
         }));
       }
     }),

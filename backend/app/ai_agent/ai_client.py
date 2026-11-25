@@ -9,7 +9,7 @@ import inspect
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, AsyncGenerator, Optional, Protocol, runtime_checkable
+from typing import Any, AsyncGenerator, List, Optional, Protocol, runtime_checkable
 
 import google.generativeai as genai
 
@@ -60,6 +60,7 @@ class AIClientProtocol(Protocol):
         system_instruction: Optional[str] = None,
         timeout_seconds: float = MODEL_TIMEOUT_SECONDS,
         is_cancelled: Optional[Any] = None,
+        history: Optional[List[Any]] = None,
     ) -> AsyncGenerator[str, None]:
         ...
 
@@ -127,13 +128,30 @@ class GeminiAIClient:
         system_instruction: Optional[str] = None,
         timeout_seconds: float = MODEL_TIMEOUT_SECONDS,
         is_cancelled: Optional[Any] = None,
+        history: Optional[List[Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Streams completion tokens asynchronously without blocking the event loop.
         Applies upstream timeout bounds and cancellation inspection.
+        Preserves conversational history continuity across multi-turn interactions.
         """
         if not self._model:
             raise RuntimeError("AI model is unconfigured: missing GEMINI_API_KEY.")
+
+        # Build formatted multi-turn conversation context
+        formatted_history_text = ""
+        if history and isinstance(history, list):
+            history_lines = ["Ongoing Conversation Context:"]
+            for turn in history:
+                role = getattr(turn, "role", None) or (turn.get("role") if isinstance(turn, dict) else None)
+                content = getattr(turn, "content", None) or getattr(turn, "text", None) or (turn.get("content") or turn.get("text") if isinstance(turn, dict) else "")
+                if content:
+                    role_str = "Student" if str(role).lower() in ("user", "chatrole.user") else "Professor Nova"
+                    history_lines.append(f"{role_str}: {content}")
+            if len(history_lines) > 1:
+                formatted_history_text = "\n".join(history_lines) + "\n\n"
+
+        target_content = f"{formatted_history_text}Student: {prompt}" if formatted_history_text else prompt
 
         if self._genai_client and self._model is self._genai_client:
             from google.genai import types
@@ -146,7 +164,7 @@ class GeminiAIClient:
                 response_stream = await asyncio.wait_for(
                     self._genai_client.aio.models.generate_content_stream(
                         model=self._model_name,
-                        contents=prompt,
+                        contents=target_content,
                         config=config,
                     ),
                     timeout=timeout_seconds,
@@ -162,7 +180,7 @@ class GeminiAIClient:
                 raise TimeoutError(f"Model generation timed out after {timeout_seconds}s") from to_err
             return
 
-        full_prompt = f"{system_instruction}\nUser: {prompt}" if system_instruction else prompt
+        full_prompt = f"{system_instruction}\n\n{target_content}" if system_instruction else target_content
         generation_config = {
             "max_output_tokens": MAX_OUTPUT_TOKENS,
             "temperature": 0.7,

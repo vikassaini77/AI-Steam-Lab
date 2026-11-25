@@ -1031,19 +1031,6 @@ export default function WebcamSection() {
       octx.stroke();
     });
 
-    const centerI = ((H/2) * W + (W/2)) * 4;
-    const cr = data[centerI], cg = data[centerI+1], cb = data[centerI+2];
-
-    // Status HUD text
-    octx.fillStyle = 'rgba(0,0,0,0.55)';
-    octx.fillRect(8, H - 28, blobFound ? 220 : 320, 22);
-    octx.fillStyle = blobFound ? '#00ff88' : '#f59e0b';
-    octx.font = 'bold 10px monospace';
-    octx.fillText(
-      blobFound ? `✅ Client CV: ${targetColor} blob detected` : `⚡ Client CV: scanning for ${targetColor}... [rgb:${cr},${cg},${cb}] (px:${blobPixels})`,
-      14, H - 13
-    );
-
     // Update live AI status
     setAiStatus(blobFound ? 'Detecting' : 'Analyzing');
 
@@ -2243,11 +2230,30 @@ export default function WebcamSection() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
-                      onClick={() => setTheaterModal('camera')}
-                      className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[10px] font-extrabold flex items-center gap-1 transition-all"
-                      title="Enlarge screen"
+                      onClick={() => setScreenFocus(screenFocus === 'camera' ? 'split' : 'camera')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition-all ${
+                        screenFocus === 'camera'
+                          ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/20'
+                          : 'bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300'
+                      }`}
+                      title={screenFocus === 'camera' ? 'Restore side-by-side view' : 'Expand camera screen to big view'}
                     >
-                      <Maximize2 className="w-3 h-3" /> Enlarge
+                      {screenFocus === 'camera' ? (
+                        <>
+                          <Minimize2 className="w-3 h-3" /> Side-by-Side
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="w-3 h-3" /> Enlarge Screen
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => setTheaterModal('camera')}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 text-[10px] font-bold flex items-center gap-1 transition-all"
+                      title="Open full theater modal"
+                    >
+                      <Sparkles className="w-3 h-3 text-cyan-400" /> Full Theater
                     </button>
                   </div>
                 </div>
@@ -2256,15 +2262,20 @@ export default function WebcamSection() {
               <div 
                 onClick={() => {
                   if (theaterModal !== 'camera') {
-                    setTheaterModal('camera');
+                    if (screenFocus !== 'camera') {
+                      setScreenFocus('camera');
+                      handleAutoSaveAction("🔍 Camera screen enlarged to full focus!");
+                    } else {
+                      setTheaterModal('camera');
+                    }
                   }
                 }}
-                className={`w-full relative bg-[#06060f] border-y border-[#22222f] overflow-hidden group/screen cursor-pointer ${
+                className={`w-full relative bg-[#06060f] border-y border-[#22222f] overflow-hidden group/screen cursor-pointer transition-all duration-300 ${
                   theaterModal === 'camera'
                     ? 'h-[60vh] min-h-[420px] max-w-6xl w-full mx-auto rounded-2xl'
                     : screenFocus === 'camera'
-                      ? 'aspect-video max-h-[500px]'
-                      : 'aspect-video'
+                      ? 'h-[460px] sm:h-[540px]'
+                      : 'aspect-video min-h-[220px]'
                 }`}
               >
                 {cameraActive ? (
@@ -2448,32 +2459,55 @@ export default function WebcamSection() {
                         style={{ display: backendMode === 'client' ? 'block' : 'none' }}
                       />
 
-                      {/* Stacked Clean HUD Badges (Top-Left) */}
-                      <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-30 pointer-events-none">
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-black/80 rounded-full border border-white/10 backdrop-blur-sm w-max shadow-md">
-                          <div className={`w-1.5 h-1.5 rounded-full ${isWebcamLive ? 'bg-emerald-400' : activeFeedType === 'sample' ? 'bg-cyan-400' : 'bg-purple-400'} animate-pulse`} />
-                          <span className={`text-[9px] ${isWebcamLive ? 'text-emerald-300' : activeFeedType === 'sample' ? 'text-cyan-300' : 'text-purple-300'} font-black uppercase tracking-wider`}>
-                            {activeFeedType === 'sample' ? 'SAMPLE LAB (30 FPS)' : activeFeedType === 'video' ? 'VIDEO PLAYBACK' : 'LIVE WEBCAM FEED'}
+                      {/* Clean Status Pill (Top-Left) */}
+                      <div className="absolute top-3 left-3 flex items-center gap-2 z-30 pointer-events-none">
+                        <div className="flex items-center gap-1.5 px-3 py-1 bg-black/85 rounded-full border border-cyan-500/30 backdrop-blur-md shadow-md">
+                          <span className={`w-2 h-2 rounded-full ${isWebcamLive ? 'bg-emerald-400' : activeFeedType === 'sample' ? 'bg-cyan-400' : 'bg-purple-400'} animate-pulse`} />
+                          <span className="text-[10px] text-cyan-200 font-extrabold uppercase tracking-wider">
+                            {activeFeedType === 'sample' ? 'Sample Lab • 30 FPS' : isWebcamLive ? 'Live Webcam • 60 FPS' : (cvDetectionMessage || 'Vision Feed')}
                           </span>
+                          {hasDetectedObject && (
+                            <span className="text-[9px] text-emerald-300 font-black px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30">
+                              LOCKED
+                            </span>
+                          )}
                         </div>
-                        
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-black/80 rounded-full border border-cyan-500/30 backdrop-blur-sm w-max shadow-md">
-                          <div className={`w-1.5 h-1.5 rounded-full ${hasDetectedObject ? 'bg-emerald-400' : 'bg-cyan-400'} animate-pulse`} />
-                          <span className={`text-[9px] ${hasDetectedObject ? 'text-emerald-300' : 'text-cyan-300'} font-black uppercase tracking-wider`}>
-                            {hasDetectedObject ? 'TARGET LOCKED' : cvDetectionMessage || 'AI VISION ACTIVE'}
-                          </span>
-                        </div>
-
                         {uploadedMediaName && activeFeedType !== 'sample' && (
-                          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-purple-500/20 rounded-full border border-purple-500/40 backdrop-blur-sm w-max">
+                          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-purple-500/20 rounded-full border border-purple-500/40 backdrop-blur-sm">
                             <FileVideo className="w-3 h-3 text-purple-400" />
-                            <span className="text-[9px] text-purple-300 font-bold max-w-[130px] truncate">{uploadedMediaName}</span>
+                            <span className="text-[9px] text-purple-300 font-bold max-w-[110px] truncate">{uploadedMediaName}</span>
                           </div>
                         )}
                       </div>
 
+                      {/* Top-Right Action Pill: Instant Enlarge / Compact Toggle */}
+                      <div className="absolute top-3 right-12 z-30">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setScreenFocus(screenFocus === 'camera' ? 'split' : 'camera');
+                          }}
+                          className={`px-3 py-1 rounded-full text-[10px] font-black flex items-center gap-1.5 backdrop-blur-md transition-all shadow-lg ${
+                            screenFocus === 'camera'
+                              ? 'bg-cyan-500 text-black border border-cyan-400'
+                              : 'bg-black/80 hover:bg-cyan-500/20 border border-cyan-500/40 text-cyan-300'
+                          }`}
+                          title={screenFocus === 'camera' ? 'Restore side-by-side view' : 'Enlarge to full width'}
+                        >
+                          {screenFocus === 'camera' ? (
+                            <>
+                              <Minimize2 className="w-3 h-3" /> Compact
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-3 h-3" /> Enlarge Screen
+                            </>
+                          )}
+                        </button>
+                      </div>
+
                       {/* Hover Overlay Hint for Enlarging */}
-                      {theaterModal !== 'camera' && (
+                      {theaterModal !== 'camera' && screenFocus !== 'camera' && (
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/screen:opacity-100 transition-opacity flex items-center justify-center pointer-events-none z-30">
                           <span className="px-4 py-2 rounded-full bg-cyan-500/90 text-black font-black text-xs shadow-2xl flex items-center gap-2">
                             <Maximize2 className="w-4 h-4" /> Click Screen to Enlarge
@@ -2482,31 +2516,25 @@ export default function WebcamSection() {
                       )}
                     </div>
 
-                    {/* ── Color target hint (client mode) ── */}
-                    {backendMode === 'client' && (
-                      <div className="absolute bottom-3 left-3 z-20 px-2.5 py-1.5 bg-black/75 backdrop-blur-sm rounded-xl border border-white/10 pointer-events-none">
+                    {/* ── Streamlined bottom bar ── */}
+                    <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none gap-2">
+                      <div className="px-2.5 py-1 bg-black/80 backdrop-blur-md rounded-xl border border-white/10 shadow-md">
                         <p className="text-[9px] text-gray-300 font-medium">
                           {activeFeedType === 'sample' ? (
-                            <>
-                              🧪 Tracking synthetic physics bob (<span className="font-black text-cyan-400">{colorTarget.toUpperCase()}</span>) at 30 FPS
-                            </>
+                            <>🧪 Synthetic bob (<span className="font-bold text-cyan-400">{colorTarget.toUpperCase()}</span>) at 30 FPS</>
                           ) : (
-                            <>
-                              Point a <span className={`font-black ${colorTarget === 'red' ? 'text-red-400' : colorTarget === 'green' ? 'text-green-400' : 'text-blue-400'}`}>{colorTarget.toUpperCase()}</span> object at the camera
-                            </>
+                            <>Point a <span className={`font-bold ${colorTarget === 'red' ? 'text-red-400' : colorTarget === 'green' ? 'text-green-400' : 'text-blue-400'}`}>{colorTarget.toUpperCase()}</span> object at camera</>
                           )}
                         </p>
                       </div>
-                    )}
-
-                    {/* ── Privacy note ── */}
-                    <div className="absolute bottom-3 right-3 z-20 px-2.5 py-1 bg-black/60 backdrop-blur-sm rounded-full border border-white/10 pointer-events-none">
-                      <span className="text-[9px] text-gray-400">🔒 Local only • Not stored</span>
+                      <div className="px-2.5 py-1 bg-black/70 backdrop-blur-md rounded-full border border-white/10">
+                        <span className="text-[9px] text-gray-400">🔒 Local only</span>
+                      </div>
                     </div>
 
-                    {/* ── LIVE TELEMETRY POP-UP PANEL (Only in non-theater compact mode) ── */}
+                    {/* ── LIVE TELEMETRY POP-UP PANEL (Only in big focus mode) ── */}
                     <AnimatePresence>
-                      {realPhysics && theaterModal !== 'camera' && (
+                      {realPhysics && theaterModal !== 'camera' && screenFocus === 'camera' && (
                         <motion.div
                           initial={{ opacity: 0, x: -20 }}
                           animate={{ opacity: 1, x: 0 }}
@@ -2936,11 +2964,30 @@ export default function WebcamSection() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
-                      onClick={() => setTheaterModal('twin')}
-                      className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 text-[10px] font-extrabold flex items-center gap-1 transition-all"
-                      title="Enlarge digital twin simulation"
+                      onClick={() => setScreenFocus(screenFocus === 'twin' ? 'split' : 'twin')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition-all ${
+                        screenFocus === 'twin'
+                          ? 'bg-purple-500 text-white shadow-md shadow-purple-500/20'
+                          : 'bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300'
+                      }`}
+                      title={screenFocus === 'twin' ? 'Restore side-by-side view' : 'Expand digital twin simulation to full width'}
                     >
-                      <Maximize2 className="w-3 h-3" /> Enlarge
+                      {screenFocus === 'twin' ? (
+                        <>
+                          <Minimize2 className="w-3 h-3" /> Side-by-Side
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="w-3 h-3" /> Enlarge Screen
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => setTheaterModal('twin')}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 text-[10px] font-bold flex items-center gap-1 transition-all"
+                      title="Open full theater modal"
+                    >
+                      <Sparkles className="w-3 h-3 text-purple-400" /> Full Theater
                     </button>
                   </div>
                 </div>
@@ -2949,17 +2996,57 @@ export default function WebcamSection() {
               <div 
                 onClick={() => {
                   if (theaterModal !== 'twin') {
-                    setTheaterModal('twin');
+                    if (screenFocus !== 'twin') {
+                      setScreenFocus('twin');
+                      handleAutoSaveAction("⚛️ Digital Twin simulation enlarged to full focus!");
+                    } else {
+                      setTheaterModal('twin');
+                    }
                   }
                 }}
-                className={`relative bg-[#05050d] flex items-center justify-center border-y border-[#22222f] cursor-pointer group/twin ${
+                className={`relative bg-[#05050d] flex items-center justify-center border-y border-[#22222f] cursor-pointer group/twin transition-all duration-300 ${
                   theaterModal === 'twin'
                     ? 'h-[60vh] min-h-[420px] max-w-6xl w-full mx-auto rounded-2xl overflow-hidden'
                     : screenFocus === 'twin'
-                      ? 'aspect-video max-h-[500px] w-full'
-                      : 'aspect-video w-full'
+                      ? 'h-[460px] sm:h-[540px] w-full'
+                      : 'aspect-video min-h-[220px] w-full'
                 }`}
               >
+                {/* Clean Status Pill (Top-Left) */}
+                <div className="absolute top-3 left-3 flex items-center gap-1.5 z-30 pointer-events-none">
+                  <div className="flex items-center gap-1.5 px-3 py-1 bg-black/85 rounded-full border border-purple-500/30 backdrop-blur-md shadow-md">
+                    <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
+                    <span className="text-[10px] text-purple-200 font-extrabold uppercase tracking-wider">
+                      Digital Twin Sim • {simSync}% Sync
+                    </span>
+                  </div>
+                </div>
+
+                {/* Top-Right Action Pill: Instant Enlarge / Compact Toggle */}
+                <div className="absolute top-3 right-3 z-30">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setScreenFocus(screenFocus === 'twin' ? 'split' : 'twin');
+                    }}
+                    className={`px-3 py-1 rounded-full text-[10px] font-black flex items-center gap-1.5 backdrop-blur-md transition-all shadow-lg ${
+                      screenFocus === 'twin'
+                        ? 'bg-purple-500 text-white border border-purple-400'
+                        : 'bg-black/80 hover:bg-purple-500/20 border border-purple-500/40 text-purple-300'
+                    }`}
+                    title={screenFocus === 'twin' ? 'Restore side-by-side view' : 'Enlarge to full width'}
+                  >
+                    {screenFocus === 'twin' ? (
+                      <>
+                        <Minimize2 className="w-3 h-3" /> Compact
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-3 h-3" /> Enlarge Screen
+                      </>
+                    )}
+                  </button>
+                </div>
                 <svg 
                   viewBox="0 0 400 240" 
                   preserveAspectRatio="xMidYMid meet"

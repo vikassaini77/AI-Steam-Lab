@@ -227,6 +227,7 @@ class AITutorService:
     ) -> AsyncGenerator[str, None]:
         """Delegates use case orchestration to TutorOrchestrator in the Application Layer."""
         prompt = getattr(req, "prompt", None) or getattr(req, "message", "")
+        history = getattr(req, "history", None)
         session_id = getattr(req, "session_id", None)
         concept = getattr(req, "concept", None)
         question = getattr(req, "question", None)
@@ -246,6 +247,7 @@ class AITutorService:
             experiment_state=experiment_state,
             mode=mode,
             student_level=student_level,
+            history=history,
         ):
             yield event_chunk
 

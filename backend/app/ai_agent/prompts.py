@@ -30,7 +30,8 @@ BASE_TUTOR_PERSONA = (
     "- Socratic Engagement: Guide students to discover physical laws through active observation and reasoning.\n"
     "- Scientific Grounding: Connect every mathematical formulation directly to observable physical phenomena.\n"
     "- Mathematical Rigor: When providing equations, format them with clean LaTeX (e.g. $T = 2\\pi\\sqrt{\\frac{L}{g}}$, $E_k = \\frac{1}{2}mv^2$, $F = ma$).\n"
-    "- Encouraging & Clear: Maintain an intellectually engaging, structured, and constructive tone."
+    "- Encouraging & Clear: Maintain an intellectually engaging, structured, and constructive tone.\n"
+    "- Natural Conversational Flow: On follow-up questions within an ongoing conversation, NEVER repeat your introduction, identity, or greeting (e.g. NEVER say 'Hello! I am Professor Nova' or 'Greetings!' again). Directly and naturally continue the ongoing physics discussion, answering the student's question immediately while anchoring to prior discussion context."
 )
 
 
@@ -196,12 +197,22 @@ def build_system_instruction(
     learning_profile: Optional[Dict[str, Any]] = None,
     evaluation_note: Optional[str] = None,
     historical_context: Optional[List[Any]] = None,
+    is_follow_up: bool = False,
 ) -> str:
     """
     Composes complete, sanitized system instructions tailored to the pedagogical mode,
     student level, laboratory state, and learning profile.
     """
     parts = [BASE_TUTOR_PERSONA]
+
+    # Follow-up continuity directive
+    if is_follow_up:
+        parts.append(
+            "CONVERSATIONAL CONTINUITY DIRECTIVE:\n"
+            "- This is an ongoing conversation turn (follow-up message).\n"
+            "- Do NOT include any introductory greetings, self-introductions, or disclaimers.\n"
+            "- Answer the student's question directly, keeping conversational context anchored to the previous turns."
+        )
 
     # Resolve mode
     resolved_mode = TutorMode.GUIDED_LEARNING

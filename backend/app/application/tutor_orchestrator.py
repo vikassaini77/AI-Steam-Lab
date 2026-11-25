@@ -10,7 +10,7 @@ import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, AsyncGenerator, Optional, Union
+from typing import Any, AsyncGenerator, List, Optional, Union
 
 from fastapi import Request
 
@@ -106,6 +106,7 @@ class TutorOrchestrator:
         experiment_state: Optional[Any] = None,
         mode: Optional[str] = None,
         student_level: Optional[str] = None,
+        history: Optional[List[Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Orchestrates full Socratic tutor interaction workflow:
@@ -299,6 +300,7 @@ class TutorOrchestrator:
 
             # Step 3: Prompt assembly with Socratic pedagogy & experimental context
             clean_prompt = sanitize_student_input(prompt)
+            is_follow_up = bool(history and len(history) > 0)
             sys_prompt = build_system_instruction(
                 mode=mode,
                 student_level=student_level,
@@ -306,6 +308,7 @@ class TutorOrchestrator:
                 learning_profile=learning_profile,
                 evaluation_note=eval_context_note,
                 historical_context=past_context,
+                is_follow_up=is_follow_up,
             )
 
             if past_context and isinstance(past_context, list) and "[LOW_CONFIDENCE]" in str(past_context[0]):
@@ -336,6 +339,7 @@ class TutorOrchestrator:
                     system_instruction=sys_prompt,
                     timeout_seconds=resolved_timeout,
                     is_cancelled=is_cancelled,
+                    history=history,
                 ):
                     safe_chunk = redact_sensitive_tokens(chunk_text)
                     chunk_count += 1
