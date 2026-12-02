@@ -53,6 +53,10 @@ class ExperimentMeasureRequest(BaseModel):
     observations: List[Dict[str, Any]] = Field(default_factory=list, description="Raw physical observations or frames")
     calibration: Optional[Dict[str, Any]] = Field(None, description="Camera or scale calibration parameters")
     measurement_mode: Optional[str] = Field("manual", description="'manual' or 'cv_derived'")
+    provenance: Optional[str] = Field(
+        None,
+        description="Explicit measurement provenance: user_stopwatch, webcam_cv, preset_demo, simulated_telemetry, theoretical_prediction",
+    )
 
 
 class ExperimentExplainRequest(BaseModel):
@@ -127,6 +131,16 @@ def process_experiment_measurements(exp_id: str, payload: ExperimentMeasureReque
             raw_observations=payload.observations,
             calibration=payload.calibration,
         )
+        if payload.provenance and res.error_analysis.sample_size > 0:
+            allowed_provenance = {
+                "user_stopwatch",
+                "webcam_cv",
+                "preset_demo",
+                "simulated_telemetry",
+                "theoretical_prediction",
+            }
+            if payload.provenance in allowed_provenance:
+                res.provenance = payload.provenance
         return res.model_dump()
     except ValidationError as ve:
         errors = ve.errors()
@@ -860,6 +874,10 @@ class GenerateReportRequest(BaseModel):
     metrics: Dict[str, Any] = Field(default_factory=dict, description="Experimental metrics dictionary")
     ai_summary: Optional[str] = Field("", description="AI tutor summary or conclusion")
     format: Optional[str] = Field("pdf", description="Requested format: 'pdf' or 'html'")
+    report_snapshot: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Structured experiment snapshot with configuration, trials, theoretical vs experimental separation, sync state, and verification scope",
+    )
 
 
 class GenerateReportResponse(BaseModel):
@@ -876,7 +894,8 @@ def generate_experiment_report(
     payload: GenerateReportRequest,
 ):
     """
-    Compiles an authoritative, verified scientific lab report in PDF or HTML.
+    Compiles a structured scientific lab report in PDF or HTML with explicit
+    measurement provenance, sync state, and verification scope.
     Returns direct download URL and filename matching frontend contracts.
     """
     filename, download_url, fmt = build_lab_report(
@@ -885,6 +904,7 @@ def generate_experiment_report(
         metrics=payload.metrics,
         ai_summary=payload.ai_summary or "",
         preferred_format=payload.format or "pdf",
+        report_snapshot=payload.report_snapshot,
     )
     return {
         "status": "success",

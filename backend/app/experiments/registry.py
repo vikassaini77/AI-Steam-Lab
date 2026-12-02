@@ -37,6 +37,7 @@ class ExperimentRegistry:
             "shm": "harmonic_motion",
             "collision": "collision",
             "momentum": "collision",
+            "collision_momentum": "collision",
             "collision_and_momentum": "collision",
         }
         target_key = alias_map.get(clean_id, clean_id)

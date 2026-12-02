@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { Send, Mic, Sparkles, Plus, Square, Download, Share, CheckCircle2, RefreshCw, Edit2, Volume2, Loader2 } from 'lucide-react';
 import { useChatStore } from '../../lib/chatStore';
 import type { Message } from '../../lib/chatStore';
-import ReactMarkdown from 'react-markdown';
+import MathMarkdown from './MathMarkdown';
 import { getApiBaseUrl, getAuthHeaders } from '../../lib/api';
 import { pushNotification } from '../../lib/notificationStore';
 import { isAnnaAgentAvailable, getOrCreateAnnaSession, runAnnaTurn } from '../../lib/annaAgentService';
@@ -39,6 +39,7 @@ export default function AITutorPanel() {
 
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<number | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [showCopied, setShowCopied] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
@@ -191,6 +192,7 @@ export default function AITutorPanel() {
       abortControllerRef.current = null;
     }
     setIsTyping(false);
+    setStreamingMessageId(null);
   };
 
   const handleDownload = () => {
@@ -342,6 +344,7 @@ export default function AITutorPanel() {
       }
       
       setIsTyping(false);
+      setStreamingMessageId(aiMessageId);
 
       // ── Anna Host Agent Runtime Integration ──
       // Reuses the active session across turns; restores across page refreshes via app_session_uuid
@@ -444,6 +447,7 @@ export default function AITutorPanel() {
       }
     } finally {
       setIsTyping(false);
+      setStreamingMessageId(null);
       abortControllerRef.current = null;
     }
   };
@@ -552,7 +556,7 @@ export default function AITutorPanel() {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto w-full pt-16 pb-32">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto w-full pt-16 pb-32">
         <div className="max-w-3xl mx-auto px-4 flex flex-col space-y-6">
           <AnimatePresence>
             {messages.filter(m => !m.text.startsWith('[SYSTEM:')).map((message) => (
@@ -602,9 +606,10 @@ export default function AITutorPanel() {
                   ) : (
                     <div className="relative">
                       {message.sender === 'ai' ? (
-                        <div className="prose prose-invert max-w-none text-gray-200 prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 prose-strong:text-white">
-                          <ReactMarkdown>{message.text}</ReactMarkdown>
-                        </div>
+                        <MathMarkdown
+                          content={message.text}
+                          isStreaming={streamingMessageId === message.id}
+                        />
                       ) : (
                         <p className="whitespace-pre-wrap">{message.text}</p>
                       )}
@@ -830,9 +835,10 @@ export default function AITutorPanel() {
               style={{ minHeight: '44px' }}
             />
             <div className="flex gap-1 ml-2 mb-1 flex-shrink-0">
-              {isTyping ? (
+              {isTyping || streamingMessageId !== null ? (
                 <button
                   onClick={handleStop}
+                  aria-label="Stop response"
                   className="w-8 h-8 rounded-full bg-red-500/20 text-red-500 flex items-center justify-center hover:bg-red-500/30 transition-colors shadow-md"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />

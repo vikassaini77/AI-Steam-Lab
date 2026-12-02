@@ -11,10 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.experiments.base import (
     BaseExperiment,
     ExperimentMetadata,
+    MeasurementProvenance,
     TheoreticalResult,
     ExperimentResult,
     ErrorAnalysis,
     TimeSeriesPoint,
+    compute_sample_statistics,
+    extract_numeric_measurements,
 )
 from app.machine_learning.physics_engine import PhysicalUnit
 
@@ -181,39 +184,33 @@ class CircularMotionExperiment(BaseExperiment):
         theo = self.calculate_theoretical(parameters)
         t_theo = theo.primary_theoretical_value
 
-        periods: List[float] = []
-        for obs in raw_observations:
-            p = obs.get("period_s") or obs.get("period") or obs.get("time")
-            if p is not None:
-                try:
-                    pf = float(p)
-                    if math.isfinite(pf) and pf > 0:
-                        periods.append(pf)
-                except (ValueError, TypeError):
-                    continue
+        periods = extract_numeric_measurements(
+            raw_observations,
+            ("period_s", "period", "time"),
+            require_positive=True,
+            metric_label="orbital period",
+        ) if raw_observations else []
 
-        if periods:
-            exp_period = float(np.mean(periods))
-            n = len(periods)
-            s_p = float(np.std(periods, ddof=1)) if n > 1 else 0.0
-            se_p = float(s_p / math.sqrt(n)) if n > 1 else 0.05
-        else:
-            exp_period = t_theo
-            n = 0
-            s_p = 0.0
-            se_p = 0.0
-
-        abs_err = abs(exp_period - t_theo)
-        pct_err = (abs_err / t_theo) * 100.0 if t_theo > 0 else 0.0
+        stats = compute_sample_statistics(periods, t_theo, clamp_ci_non_negative=True)
+        n = int(stats["sample_size"])
+        exp_period: Optional[float] = stats["experimental_value"]
+        pct_err: Optional[float] = stats["percentage_error"]
+        verdict = (
+            "No orbital period observations recorded."
+            if n == 0
+            else f"Orbital revolution period verified within {pct_err:.1f}% error."
+            if pct_err is not None
+            else "Orbital revolution period recorded."
+        )
 
         error_analysis = ErrorAnalysis(
-            absolute_error=round(abs_err, 4),
-            percentage_error=round(pct_err, 2),
+            absolute_error=stats["absolute_error"],
+            percentage_error=pct_err,
             sample_size=n,
-            standard_deviation=round(s_p, 4),
-            standard_error_of_mean=round(se_p, 4),
-            confidence_interval_95=[round(max(0.0, exp_period - 1.96 * se_p), 4), round(exp_period + 1.96 * se_p, 4)],
-            scientific_verdict=f"Orbital revolution period verified within {pct_err:.1f}% error.",
+            standard_deviation=stats["standard_deviation"],
+            standard_error_of_mean=stats["standard_error_of_mean"],
+            confidence_interval_95=stats["confidence_interval_95"],
+            scientific_verdict=verdict,
             discrepancy_sources=[
                 {"factor": "Centripetal Tension Compliance", "description": "Tether elasticity under high centripetal acceleration."},
                 {"factor": "Angular Speed Drift", "description": "Motor bearing drag causing slight deceleration across revolutions."},
@@ -223,9 +220,10 @@ class CircularMotionExperiment(BaseExperiment):
         return ExperimentResult(
             experiment_type="circular_motion",
             measurement_mode="manual",
+            provenance=MeasurementProvenance.USER_STOPWATCH.value if n > 0 else MeasurementProvenance.THEORETICAL_PREDICTION.value,
             parameters=theo.parameters,
             theoretical_value=t_theo,
-            experimental_value=round(exp_period, 4),
+            experimental_value=exp_period,
             primary_metric_name="period_s",
             primary_metric_unit="s",
             error_analysis=error_analysis,
@@ -245,8 +243,10 @@ class CircularMotionExperiment(BaseExperiment):
         v = float(parameters.get("speed", 5.0))
         m = float(parameters.get("mass", 1.0))
         t_theo = float(results.get("theoretical_value", 1.257))
-        exp_p = float(results.get("experimental_value", t_theo))
-        pct_err = float(results.get("error_analysis", {}).get("percentage_error", 0.0))
+        raw_exp = results.get("experimental_value")
+        raw_pct = (results.get("error_analysis") or {}).get("percentage_error")
+        has_exp = raw_exp is not None and (results.get("error_analysis") or {}).get("sample_size", 1) > 0
+        pct_str = f"{float(raw_pct):.1f}%" if raw_pct is not None else "N/A"
 
         return {
             "status": "success",
@@ -257,12 +257,12 @@ class CircularMotionExperiment(BaseExperiment):
                 f"F_c = m·a_c = {m * (v**2)/r:.2f} N toward the center."
             ),
             "why_observed_differs_from_theory": (
-                f"Observed revolution period was {exp_p:.3f}s vs theoretical {t_theo:.3f}s ({pct_err:.1f}% error). "
+                f"Observed revolution period was {float(raw_exp):.3f}s vs theoretical {t_theo:.3f}s ({pct_str} error). "
                 "In physical experiments, bearing friction and air resistance extract kinetic energy unless constantly driven."
-            ),
+            ) if has_exp else "No experimental revolution observations have been recorded yet.",
             "role_of_measurement_error": "Revolution timing over multiple revolutions reduces start/stop reaction error.",
             "parameter_sensitivity": "Centripetal acceleration scales quadratically with speed (v²) and inversely with radius (1/r).",
             "graph_interpretation": "x(t) and y(t) are sinusoidal quadrature signals out of phase by 90°, tracing a circle in the 2D plane.",
-            "conclusion": f"Uniform circular motion relations verified within {pct_err:.1f}% error.",
+            "conclusion": f"Uniform circular motion relations evaluated within {pct_str} discrepancy." if has_exp else f"Theoretical period computed ({t_theo:.3f}s). Record trials to compare.",
         }
 

@@ -679,10 +679,10 @@ export default function WebcamSection() {
               metrics: {
                 displacement: '1.25m',
                 velocity_peak: '2.84m/s',
-                gravity_verified: '9.81m/s²',
-                sync_percentage: '99.4%'
+                configured_gravity: '9.81 m/s² (Demo Model)',
+                sync_percentage: '99.4% (Simulation)'
               },
-              ai_summary: 'Consensus reached: Potential and Kinetic energy margins scale beautifully under Simple Harmonic Motion.'
+              ai_summary: 'Simulated demo session summary: Potential and Kinetic energy model curves computed under Earth gravity g = 9.81 m/s².'
             })
           });
 
@@ -1730,12 +1730,19 @@ export default function WebcamSection() {
   const downloadAnalyticalCSV = () => {
     try {
       const theoreticalPeriod = 2 * Math.PI * Math.sqrt(Math.max(0.1, length) / 9.81);
+      const activeProvenance =
+        activeFeedType === 'sample'
+          ? 'preset_demo'
+          : (activeFeedType === 'webcam' || activeFeedType === 'video')
+          ? 'webcam_cv'
+          : 'simulated_telemetry';
       const rows = [
-        ['Timestamp', 'Sample_Index', 'Position_m', 'Velocity_m_s', 'Kinetic_Energy_J', 'Potential_Energy_J', 'Length_m', 'Mass_kg', 'Theoretical_Period_s'],
+        ['Timestamp', 'Sample_Index', 'Data_Provenance', 'Position_m', 'Velocity_m_s', 'Kinetic_Energy_J', 'Potential_Energy_J', 'Length_m', 'Mass_kg', 'Theoretical_Period_s'],
         ...(chartData.length > 0
           ? chartData.map((pt, idx) => [
               new Date(Date.now() - (chartData.length - idx) * 100).toISOString(),
               String(idx + 1),
+              activeProvenance,
               pt.position.toFixed(3),
               pt.velocity.toFixed(3),
               pt.ke.toFixed(4),
@@ -1747,7 +1754,8 @@ export default function WebcamSection() {
           : [
               [
                 new Date().toISOString(),
-                '1',
+                '0',
+                'theoretical_prediction',
                 (length * Math.sin((amplitude * Math.PI) / 180)).toFixed(3),
                 '0.000',
                 '0.0000',
@@ -1788,129 +1796,102 @@ export default function WebcamSection() {
     }
   };
 
+  const buildSessionPayload = () => {
+    const isLiveVision = activeFeedType === 'webcam' || activeFeedType === 'video';
+    const isDemoSample = activeFeedType === 'sample';
+    const dataSource = isLiveVision
+      ? 'webcam_cv'
+      : isDemoSample
+      ? 'preset_demo'
+      : 'simulated_telemetry';
+    const sessionName = isLiveVision
+      ? 'Live Pendulum Oscillation (Webcam CV)'
+      : isDemoSample
+      ? 'Live Pendulum Oscillation (Simulated Sample Lab Demo)'
+      : 'Live Pendulum Oscillation (Simulated Telemetry)';
+
+    const calcPeakVel = isLiveVision && realPhysics
+      ? realPhysics.speed
+      : (amplitude * (Math.PI / 180) * Math.sqrt(9.81 / length) * length);
+    const calcMaxDisp = isLiveVision && realPhysics
+      ? (realPhysics.distance || 0.6)
+      : (length * Math.sin(amplitude * Math.PI / 180));
+    const calculatedPE = mass * 9.81 * length * (1 - Math.cos(amplitude * Math.PI / 180));
+    const calculatedKE = 0.5 * mass * calcPeakVel * calcPeakVel;
+
+    return {
+      name: sessionName,
+      data_source: dataSource,
+      metrics: {
+        subject: 'Physics',
+        tier: isLiveVision ? 'Webcam CV' : isDemoSample ? 'Demo Sample' : 'Simulated Model',
+        data_source: dataSource,
+        tracking_method: isLiveVision ? activeDetector : isDemoSample ? 'Sample Feed Demo' : 'Theoretical Simulation',
+        is_degraded: isCvDegraded,
+        is_calibrated: isLiveVision && Boolean(realPhysics?.is_calibrated),
+        calibration_status: isLiveVision
+          ? (realPhysics?.calibration_status || 'calibrated')
+          : isDemoSample
+          ? 'preset_demo'
+          : 'theoretical_model',
+        target_color: colorTarget.charAt(0).toUpperCase() + colorTarget.slice(1),
+        accuracy: isLiveVision ? `${accuracy.toFixed(1)}%` : 'N/A (Simulated)',
+        fps: isFeedActive ? `${fps} FPS` : 'N/A',
+        velocity_peak: `${calcPeakVel.toFixed(2)} m/s`,
+        velocity_x: realPhysics?.velocity_x !== undefined ? `${realPhysics.velocity_x.toFixed(2)} m/s` : undefined,
+        velocity_y: realPhysics?.velocity_y !== undefined ? `${realPhysics.velocity_y.toFixed(2)} m/s` : undefined,
+        displacement_max: `${calcMaxDisp.toFixed(2)} m`,
+        gravity_configured: isLiveVision && realPhysics?.is_calibrated ? '9.81 m/s² (Configured Camera Model)' : '9.81 m/s² (Theoretical Model Only)',
+        sync_percentage: isFeedActive ? `${simSync}%` : 'N/A',
+        pe_max: `${calculatedPE.toFixed(2)} J`,
+        ke_max: `${calculatedKE.toFixed(2)} J`,
+        roundtable: isLiveVision
+          ? `**Professor Nova**: Simple Harmonic Motion tracked from live computer vision frames. Potential Energy peaks at $E_p = mgh$ while Kinetic Energy peaks at equilibrium $E_k = \\frac{1}{2}mv^2$.\n\n**Galileo**: Dynamic swing checks recorded from webcam tracking.\n\n**Dr. Telemetry**: Target color ${colorTarget} lock confidence: ${accuracy.toFixed(1)}%.`
+          : `**Professor Nova**: Simulated/demonstration telemetry recorded under the configured Earth gravity model ($9.81\\text{ m/s}^2$). These values reflect the theoretical/demo simulation rather than physical lab measurements.`
+      }
+    };
+  };
+
   const saveExperimentSession = async () => {
     handleAutoSaveAction("💾 Archiving live session to lab database...");
+    const sessionPayload = buildSessionPayload();
+    const saveToLocalArchive = (id: string) => {
+      const cached = localStorage.getItem('local_stem_db');
+      const store = cached ? JSON.parse(cached) : { experiments: [] };
+      if (!store.experiments) store.experiments = [];
+      store.experiments.push({
+        id,
+        name: sessionPayload.name,
+        date: new Date().toISOString().split('T')[0],
+        data_source: sessionPayload.data_source,
+        metrics: sessionPayload.metrics
+      });
+      localStorage.setItem('local_stem_db', JSON.stringify(store));
+    };
+
     try {
       const apiHost = getApiBaseUrl();
       const headers = await getAuthHeaders();
 
-      const calcPeakVel = cameraActive && realPhysics ? realPhysics.speed : (amplitude * (Math.PI / 180) * Math.sqrt(9.81 / length) * length);
-      const calcMaxDisp = cameraActive && realPhysics ? (realPhysics.distance || 0.6) : (length * Math.sin(amplitude * Math.PI / 180));
-      const calculatedPE = mass * 9.81 * length * (1 - Math.cos(amplitude * Math.PI / 180));
-      const calculatedKE = 0.5 * mass * calcPeakVel * calcPeakVel;
-
       const response = await fetch(`${apiHost}/api/experiments/save`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          name: 'Live Pendulum Oscillation',
-          data_source: cameraActive ? 'vision_tracking' : 'simulation',
-          metrics: {
-            subject: 'Physics',
-            tier: 'Intermediate',
-            data_source: cameraActive ? 'vision_tracking' : 'simulation',
-            tracking_method: activeDetector,
-            is_degraded: isCvDegraded,
-            is_calibrated: Boolean(realPhysics?.is_calibrated),
-            calibration_status: realPhysics?.calibration_status || (cameraActive ? 'calibrated' : 'theoretical_model'),
-            target_color: colorTarget.charAt(0).toUpperCase() + colorTarget.slice(1),
-            accuracy: `${accuracy.toFixed(1)}%`,
-            fps: `${fps} FPS`,
-            velocity_peak: `${calcPeakVel.toFixed(2)} m/s`,
-            velocity_x: realPhysics?.velocity_x !== undefined ? `${realPhysics.velocity_x.toFixed(2)} m/s` : undefined,
-            velocity_y: realPhysics?.velocity_y !== undefined ? `${realPhysics.velocity_y.toFixed(2)} m/s` : undefined,
-            displacement_max: `${calcMaxDisp.toFixed(2)} m`,
-            gravity_verified: '9.81 m/s²',
-            sync_percentage: `${simSync}%`,
-            pe_max: `${calculatedPE.toFixed(2)} J`,
-            ke_max: `${calculatedKE.toFixed(2)} J`,
-            roundtable: `**Professor Nova**: Simple Harmonic Motion is fully confirmed. Potential Energy peaks at angular limits $E_p = mgh$, while Kinetic Energy peaks at the vertical axis $E_k = \\frac{1}{2}mv^2$. Total mechanical energy is conserved.\n\n**Galileo**: Dynamic swing checks completed. If we ran this experiment on Mars where gravity is only $3.71\\text{ m/s}^2$, the bob's swing rate would be significantly reduced.\n\n**Dr. Telemetry**: The target color ${colorTarget} was successfully resolved. Bounding box coordinates remained locked with ${accuracy.toFixed(1)}% computer vision match confidence.`
-          }
-        })
+        body: JSON.stringify(sessionPayload)
       });
 
       if (response.ok) {
         const data = await response.json();
-        // Save to local cache in browser as well in case they switch off backend
-        const cached = localStorage.getItem('local_stem_db');
-        const store = cached ? JSON.parse(cached) : { experiments: [] };
-        if (!store.experiments) store.experiments = [];
-        store.experiments.push({
-          id: data.experiment_id || `exp_${Date.now()}`,
-          name: 'Live Pendulum Oscillation',
-          date: new Date().toISOString().split('T')[0],
-          data_source: cameraActive ? 'vision_tracking' : 'simulation',
-          metrics: {
-            subject: 'Physics',
-            tier: 'Intermediate',
-            data_source: cameraActive ? 'vision_tracking' : 'simulation',
-            tracking_method: activeDetector,
-            is_degraded: isCvDegraded,
-            is_calibrated: Boolean(realPhysics?.is_calibrated),
-            calibration_status: realPhysics?.calibration_status || (cameraActive ? 'calibrated' : 'theoretical_model'),
-            target_color: colorTarget.charAt(0).toUpperCase() + colorTarget.slice(1),
-            accuracy: `${accuracy.toFixed(1)}%`,
-            fps: `${fps} FPS`,
-            velocity_peak: `${calcPeakVel.toFixed(2)} m/s`,
-            velocity_x: realPhysics?.velocity_x !== undefined ? `${realPhysics.velocity_x.toFixed(2)} m/s` : undefined,
-            velocity_y: realPhysics?.velocity_y !== undefined ? `${realPhysics.velocity_y.toFixed(2)} m/s` : undefined,
-            displacement_max: `${calcMaxDisp.toFixed(2)} m`,
-            gravity_verified: '9.81 m/s²',
-            sync_percentage: `${simSync}%`,
-            pe_max: `${calculatedPE.toFixed(2)} J`,
-            ke_max: `${calculatedKE.toFixed(2)} J`,
-            roundtable: `**Professor Nova**: Simple Harmonic Motion is fully confirmed. Potential Energy peaks at angular limits $E_p = mgh$, while Kinetic Energy peaks at the vertical axis $E_k = \\frac{1}{2}mv^2$. Total mechanical energy is conserved.\n\n**Galileo**: Dynamic swing checks completed. If we ran this experiment on Mars where gravity is only $3.71\\text{ m/s}^2$, the bob's swing rate would be significantly reduced.\n\n**Dr. Telemetry**: The target color ${colorTarget} was successfully resolved. Bounding box coordinates remained locked with ${accuracy.toFixed(1)}% computer vision match confidence.`
-          }
-        });
-        localStorage.setItem('local_stem_db', JSON.stringify(store));
-
+        saveToLocalArchive(data.experiment_id || `exp_${Date.now()}`);
         handleAutoSaveAction("💾 Lab observations archived successfully! 🏆");
-        pushNotification("🏆 Dynamic Calibration Saved to History Archive!", "badge");
+        pushNotification("🏆 Session Saved to History Archive!", "badge");
       } else {
         throw new Error();
       }
     } catch (err) {
       console.warn("FastAPI offline fallback - storing in local web archive", err);
-      // Fallback local store save
-      const cached = localStorage.getItem('local_stem_db');
-      const store = cached ? JSON.parse(cached) : { experiments: [] };
-      if (!store.experiments) store.experiments = [];
-      
-      const calcPeakVel = cameraActive && realPhysics ? realPhysics.speed : (amplitude * (Math.PI / 180) * Math.sqrt(9.81 / length) * length);
-      const calcMaxDisp = cameraActive && realPhysics ? (realPhysics.distance || 0.6) : (length * Math.sin(amplitude * Math.PI / 180));
-      const calculatedPE = mass * 9.81 * length * (1 - Math.cos(amplitude * Math.PI / 180));
-      const calculatedKE = 0.5 * mass * calcPeakVel * calcPeakVel;
-
-      store.experiments.push({
-        id: `exp_${Date.now()}`,
-        name: 'Live Pendulum Oscillation',
-        date: new Date().toISOString().split('T')[0],
-        data_source: cameraActive ? 'vision_tracking' : 'simulation',
-        metrics: {
-          subject: 'Physics',
-          tier: 'Intermediate',
-          data_source: cameraActive ? 'vision_tracking' : 'simulation',
-          tracking_method: activeDetector,
-          is_degraded: isCvDegraded,
-          is_calibrated: Boolean(realPhysics?.is_calibrated),
-          calibration_status: realPhysics?.calibration_status || (cameraActive ? 'calibrated' : 'theoretical_model'),
-          target_color: colorTarget.charAt(0).toUpperCase() + colorTarget.slice(1),
-          accuracy: `${accuracy.toFixed(1)}%`,
-          fps: `${fps} FPS`,
-          velocity_peak: `${calcPeakVel.toFixed(2)} m/s`,
-          velocity_x: realPhysics?.velocity_x !== undefined ? `${realPhysics.velocity_x.toFixed(2)} m/s` : undefined,
-          velocity_y: realPhysics?.velocity_y !== undefined ? `${realPhysics.velocity_y.toFixed(2)} m/s` : undefined,
-          displacement_max: `${calcMaxDisp.toFixed(2)} m`,
-          gravity_verified: '9.81 m/s²',
-          sync_percentage: `${simSync}%`,
-          pe_max: `${calculatedPE.toFixed(2)} J`,
-          ke_max: `${calculatedKE.toFixed(2)} J`,
-          roundtable: `**Professor Nova**: Simple Harmonic Motion is fully confirmed. Potential Energy peaks at angular limits $E_p = mgh$, while Kinetic Energy peaks at the vertical axis $E_k = \\frac{1}{2}mv^2$. Total mechanical energy is conserved.\n\n**Galileo**: Dynamic swing checks completed. If we ran this experiment on Mars where gravity is only $3.71\\text{ m/s}^2$, the bob's swing rate would be significantly reduced.\n\n**Dr. Telemetry**: The target color ${colorTarget} was successfully resolved. Bounding box coordinates remained locked with ${accuracy.toFixed(1)}% computer vision match confidence.`
-        }
-      });
-      localStorage.setItem('local_stem_db', JSON.stringify(store));
+      saveToLocalArchive(`exp_${Date.now()}`);
       handleAutoSaveAction("💾 Offline web archive saved successfully! 🏆");
-      pushNotification("🏆 Dynamic Calibration Saved to Local Archive!", "badge");
+      pushNotification("🏆 Session Saved to Local Archive!", "badge");
     }
   };
 

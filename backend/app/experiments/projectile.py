@@ -11,10 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.experiments.base import (
     BaseExperiment,
     ExperimentMetadata,
+    MeasurementProvenance,
     TheoreticalResult,
     ExperimentResult,
     ErrorAnalysis,
     TimeSeriesPoint,
+    compute_sample_statistics,
+    extract_numeric_measurements,
 )
 from app.machine_learning.physics_engine import PhysicalUnit
 
@@ -198,17 +201,21 @@ class ProjectileExperiment(BaseExperiment):
 
         if not raw_observations:
             empty_error = ErrorAnalysis(
-                absolute_error=0.0,
-                percentage_error=0.0,
+                absolute_error=None,
+                percentage_error=None,
                 sample_size=0,
+                standard_deviation=None,
+                standard_error_of_mean=None,
+                confidence_interval_95=None,
                 scientific_verdict="No trajectory observations recorded.",
             )
             return ExperimentResult(
                 experiment_type="projectile_motion",
                 measurement_mode="manual",
+                provenance=MeasurementProvenance.THEORETICAL_PREDICTION.value,
                 parameters=theo.parameters,
                 theoretical_value=t_range,
-                experimental_value=0.0,
+                experimental_value=None,
                 primary_metric_name="range_meters",
                 primary_metric_unit="m",
                 error_analysis=empty_error,
@@ -218,43 +225,32 @@ class ProjectileExperiment(BaseExperiment):
                 units=self.metadata.units,
             )
 
-        # Detect landing distance or trajectory points
-        ranges: List[float] = []
+        ranges = extract_numeric_measurements(
+            raw_observations,
+            ("range_meters", "range", "position", "period_s"),
+            require_positive=True,
+            metric_label="range/duration",
+        )
         experimental_series: List[TimeSeriesPoint] = []
         mode = "manual"
-
-        for obs in raw_observations:
-            r_val = obs.get("range_meters") or obs.get("range") or obs.get("position")
-            if r_val is not None:
-                try:
-                    r_f = float(r_val)
-                    if math.isfinite(r_f) and r_f > 0:
-                        ranges.append(r_f)
-                except (ValueError, TypeError):
-                    continue
-
-        if ranges:
-            exp_range = float(np.mean(ranges))
-            n = len(ranges)
-            s_range = float(np.std(ranges, ddof=1)) if n > 1 else 0.0
-            se_range = float(s_range / math.sqrt(n)) if n > 1 else 0.1
-        else:
-            exp_range = t_range
-            n = 0
-            s_range = 0.0
-            se_range = 0.0
-
-        abs_err = abs(exp_range - t_range)
-        pct_err = (abs_err / t_range) * 100.0 if t_range > 0 else 0.0
+        stats = compute_sample_statistics(ranges, t_range, clamp_ci_non_negative=True)
+        n = int(stats["sample_size"])
+        exp_range: Optional[float] = stats["experimental_value"]
+        pct_err: Optional[float] = stats["percentage_error"]
+        verdict = (
+            f"Projectile flight verified within {pct_err:.1f}% of theoretical range."
+            if pct_err is not None
+            else "Projectile observations recorded."
+        )
 
         error_analysis = ErrorAnalysis(
-            absolute_error=round(abs_err, 4),
-            percentage_error=round(pct_err, 2),
+            absolute_error=stats["absolute_error"],
+            percentage_error=pct_err,
             sample_size=n,
-            standard_deviation=round(s_range, 4),
-            standard_error_of_mean=round(se_range, 4),
-            confidence_interval_95=[round(max(0.0, exp_range - 1.96 * se_range), 4), round(exp_range + 1.96 * se_range, 4)],
-            scientific_verdict=f"Projectile flight verified within {pct_err:.1f}% of theoretical range.",
+            standard_deviation=stats["standard_deviation"],
+            standard_error_of_mean=stats["standard_error_of_mean"],
+            confidence_interval_95=stats["confidence_interval_95"],
+            scientific_verdict=verdict,
             discrepancy_sources=[
                 {"factor": "Air Drag Resistance", "description": "Drag reduces horizontal velocity over time."},
                 {"factor": "Launch Angle Precision", "description": "Mechanical alignment error in initial launch angle."},
@@ -264,9 +260,10 @@ class ProjectileExperiment(BaseExperiment):
         return ExperimentResult(
             experiment_type="projectile_motion",
             measurement_mode=mode,
+            provenance=MeasurementProvenance.USER_STOPWATCH.value if n > 0 else MeasurementProvenance.THEORETICAL_PREDICTION.value,
             parameters=theo.parameters,
             theoretical_value=t_range,
-            experimental_value=round(exp_range, 4),
+            experimental_value=exp_range,
             primary_metric_name="range_meters",
             primary_metric_unit="m",
             error_analysis=error_analysis,
@@ -285,8 +282,10 @@ class ProjectileExperiment(BaseExperiment):
         v0 = float(parameters.get("velocity", 20.0))
         angle = float(parameters.get("angle_deg", 45.0))
         t_range = float(results.get("theoretical_value", 40.77))
-        exp_range = float(results.get("experimental_value", t_range))
-        err_pct = float(results.get("error_analysis", {}).get("percentage_error", 0.0))
+        raw_exp = results.get("experimental_value")
+        raw_pct = (results.get("error_analysis") or {}).get("percentage_error")
+        has_exp = raw_exp is not None and (results.get("error_analysis") or {}).get("sample_size", 1) > 0
+        pct_str = f"{float(raw_pct):.1f}%" if raw_pct is not None else "N/A"
 
         return {
             "status": "success",
@@ -297,16 +296,20 @@ class ProjectileExperiment(BaseExperiment):
                 f"remains constant because ax = 0, while gravity acts only vertically."
             ),
             "why_observed_differs_from_theory": (
-                f"Observed range was {exp_range:.2f}m vs theoretical {t_range:.2f}m ({err_pct:.1f}% error). "
-                f"In physical experiments, quadratic air resistance (F_drag = ½ ρ C_d A v²) extracts kinetic energy, "
-                f"shortening the trajectory compared to ideal vacuum parabolic motion."
-            ),
+                f"Observed range was {float(raw_exp):.2f}m vs theoretical {t_range:.2f}m ({pct_str} error). "
+                "In physical experiments, quadratic air resistance (F_drag = ½ ρ C_d A v²) extracts kinetic energy, "
+                "shortening the trajectory compared to ideal vacuum parabolic motion."
+            ) if has_exp else "No experimental projectile observations have been recorded yet.",
             "role_of_measurement_error": "Launcher muzzle speed consistency and trigger timing introduce ±2-5% variance across repeated trials.",
             "parameter_sensitivity": (
                 "Range is maximized at 45° for level ground. Doubling launch speed quadruples the range (R ∝ v₀²), "
                 "making speed the most sensitive governing parameter."
             ),
             "graph_interpretation": "The trajectory curve y(x) is a symmetric downward parabola opening with vertex at peak height H.",
-            "conclusion": f"2D kinematic vector decomposition accurately accounts for the observed trajectory within {err_pct:.1f}% error.",
+            "conclusion": (
+                f"2D kinematic vector decomposition evaluated within {pct_str} discrepancy."
+                if has_exp
+                else f"Theoretical projectile range computed ({t_range:.2f}m). Record trials to compare."
+            ),
         }
 

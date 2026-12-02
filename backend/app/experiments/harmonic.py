@@ -11,10 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.experiments.base import (
     BaseExperiment,
     ExperimentMetadata,
+    MeasurementProvenance,
     TheoreticalResult,
     ExperimentResult,
     ErrorAnalysis,
     TimeSeriesPoint,
+    compute_sample_statistics,
+    extract_numeric_measurements,
 )
 from app.machine_learning.physics_engine import PhysicalUnit
 
@@ -200,39 +203,33 @@ class HarmonicMotionExperiment(BaseExperiment):
         theo = self.calculate_theoretical(parameters)
         t_theo = theo.primary_theoretical_value
 
-        periods: List[float] = []
-        for obs in raw_observations:
-            p = obs.get("period_s") or obs.get("period") or obs.get("time")
-            if p is not None:
-                try:
-                    pf = float(p)
-                    if math.isfinite(pf) and pf > 0:
-                        periods.append(pf)
-                except (ValueError, TypeError):
-                    continue
+        periods = extract_numeric_measurements(
+            raw_observations,
+            ("period_s", "period", "time"),
+            require_positive=True,
+            metric_label="oscillation period",
+        ) if raw_observations else []
 
-        if periods:
-            exp_period = float(np.mean(periods))
-            n = len(periods)
-            s_p = float(np.std(periods, ddof=1)) if n > 1 else 0.0
-            se_p = float(s_p / math.sqrt(n)) if n > 1 else 0.05
-        else:
-            exp_period = t_theo
-            n = 0
-            s_p = 0.0
-            se_p = 0.0
-
-        abs_err = abs(exp_period - t_theo)
-        pct_err = (abs_err / t_theo) * 100.0 if t_theo > 0 else 0.0
+        stats = compute_sample_statistics(periods, t_theo, clamp_ci_non_negative=True)
+        n = int(stats["sample_size"])
+        exp_period: Optional[float] = stats["experimental_value"]
+        pct_err: Optional[float] = stats["percentage_error"]
+        verdict = (
+            "No spring oscillation observations recorded."
+            if n == 0
+            else f"Spring oscillation period verified within {pct_err:.1f}% error."
+            if pct_err is not None
+            else "Spring oscillation period recorded."
+        )
 
         error_analysis = ErrorAnalysis(
-            absolute_error=round(abs_err, 4),
-            percentage_error=round(pct_err, 2),
+            absolute_error=stats["absolute_error"],
+            percentage_error=pct_err,
             sample_size=n,
-            standard_deviation=round(s_p, 4),
-            standard_error_of_mean=round(se_p, 4),
-            confidence_interval_95=[round(max(0.0, exp_period - 1.96 * se_p), 4), round(exp_period + 1.96 * se_p, 4)],
-            scientific_verdict=f"Spring oscillation period verified within {pct_err:.1f}% error.",
+            standard_deviation=stats["standard_deviation"],
+            standard_error_of_mean=stats["standard_error_of_mean"],
+            confidence_interval_95=stats["confidence_interval_95"],
+            scientific_verdict=verdict,
             discrepancy_sources=[
                 {"factor": "Spring Effective Mass", "description": "Spring coils contribute ~1/3 of spring mass to inertia, slightly elongating period."},
                 {"factor": "Internal Viscous Damping", "description": "Material hysteresis in helical wire absorbs mechanical energy."},
@@ -242,9 +239,10 @@ class HarmonicMotionExperiment(BaseExperiment):
         return ExperimentResult(
             experiment_type="harmonic_motion",
             measurement_mode="manual",
+            provenance=MeasurementProvenance.USER_STOPWATCH.value if n > 0 else MeasurementProvenance.THEORETICAL_PREDICTION.value,
             parameters=theo.parameters,
             theoretical_value=t_theo,
-            experimental_value=round(exp_period, 4),
+            experimental_value=exp_period,
             primary_metric_name="period_s",
             primary_metric_unit="s",
             error_analysis=error_analysis,
@@ -263,8 +261,10 @@ class HarmonicMotionExperiment(BaseExperiment):
         k = float(parameters.get("spring_k", 25.0))
         m = float(parameters.get("mass", 1.0))
         t_theo = float(results.get("theoretical_value", 1.257))
-        exp_p = float(results.get("experimental_value", t_theo))
-        pct_err = float(results.get("error_analysis", {}).get("percentage_error", 0.0))
+        raw_exp = results.get("experimental_value")
+        raw_pct = (results.get("error_analysis") or {}).get("percentage_error")
+        has_exp = raw_exp is not None and (results.get("error_analysis") or {}).get("sample_size", 1) > 0
+        pct_str = f"{float(raw_pct):.1f}%" if raw_pct is not None else "N/A"
 
         return {
             "status": "success",
@@ -275,12 +275,12 @@ class HarmonicMotionExperiment(BaseExperiment):
                 f"yielding period T = 2π√(m/k) = {t_theo:.3f} s."
             ),
             "why_observed_differs_from_theory": (
-                f"Observed period was {exp_p:.3f}s vs theoretical {t_theo:.3f}s ({pct_err:.1f}% error). "
+                f"Observed period was {float(raw_exp):.3f}s vs theoretical {t_theo:.3f}s ({pct_str} error). "
                 "Real springs possess internal coil mass and structural damping that slightly retard oscillation rate."
-            ),
+            ) if has_exp else "No experimental spring oscillation observations have been recorded yet.",
             "role_of_measurement_error": "Timing across multiple complete cycles reduces human split uncertainty.",
             "parameter_sensitivity": "Increasing mass increases period (T ∝ √m). Stiffer springs decrease period (T ∝ 1/√k).",
             "graph_interpretation": "Position x(t) and acceleration a(t) are 180° out of phase: a = -(k/m)x. Energy oscillates between PE and KE.",
-            "conclusion": f"Hooke's Law oscillator verified within {pct_err:.1f}% error.",
+            "conclusion": f"Hooke's Law oscillator evaluated within {pct_str} discrepancy." if has_exp else f"Theoretical period computed ({t_theo:.3f}s). Record trials to compare.",
         }
 

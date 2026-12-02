@@ -203,7 +203,7 @@ export default function PhysicsVisualization() {
             </div>
 
             <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-              <h4 className="text-sm text-gray-400 mb-3">Current Measurements</h4>
+              <h4 className="text-sm text-gray-400 mb-3">Simulated Reference Values (Demo)</h4>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <span className="text-xs text-gray-500">Period (T)</span>

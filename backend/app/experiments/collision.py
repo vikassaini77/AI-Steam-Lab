@@ -11,10 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.experiments.base import (
     BaseExperiment,
     ExperimentMetadata,
+    MeasurementProvenance,
     TheoreticalResult,
     ExperimentResult,
     ErrorAnalysis,
     TimeSeriesPoint,
+    compute_sample_statistics,
+    extract_numeric_measurements,
 )
 from app.machine_learning.physics_engine import PhysicalUnit
 
@@ -210,39 +213,33 @@ class CollisionExperiment(BaseExperiment):
         theo = self.calculate_theoretical(parameters)
         p_theo = theo.primary_theoretical_value
 
-        p_measured: List[float] = []
-        for obs in raw_observations:
-            p = obs.get("total_momentum") or obs.get("momentum")
-            if p is not None:
-                try:
-                    pf = float(p)
-                    if math.isfinite(pf):
-                        p_measured.append(pf)
-                except (ValueError, TypeError):
-                    continue
+        p_measured = extract_numeric_measurements(
+            raw_observations,
+            ("total_momentum", "momentum", "period_s"),
+            require_positive=False,
+            metric_label="momentum",
+        ) if raw_observations else []
 
-        if p_measured:
-            exp_p = float(np.mean(p_measured))
-            n = len(p_measured)
-            s_p = float(np.std(p_measured, ddof=1)) if n > 1 else 0.0
-            se_p = float(s_p / math.sqrt(n)) if n > 1 else 0.05
-        else:
-            exp_p = p_theo
-            n = 0
-            s_p = 0.0
-            se_p = 0.0
-
-        abs_err = abs(exp_p - p_theo)
-        pct_err = (abs_err / abs(p_theo)) * 100.0 if abs(p_theo) > 1e-6 else 0.0
+        stats = compute_sample_statistics(p_measured, p_theo, clamp_ci_non_negative=False)
+        n = int(stats["sample_size"])
+        exp_p: Optional[float] = stats["experimental_value"]
+        pct_err: Optional[float] = stats["percentage_error"]
+        verdict = (
+            "No collision momentum observations recorded."
+            if n == 0
+            else f"Momentum conservation verified within {pct_err:.1f}% error."
+            if pct_err is not None
+            else "Momentum measurements recorded (theoretical reference is zero)."
+        )
 
         error_analysis = ErrorAnalysis(
-            absolute_error=round(abs_err, 4),
-            percentage_error=round(pct_err, 2),
+            absolute_error=stats["absolute_error"],
+            percentage_error=pct_err,
             sample_size=n,
-            standard_deviation=round(s_p, 4),
-            standard_error_of_mean=round(se_p, 4),
-            confidence_interval_95=[round(exp_p - 1.96 * se_p, 4), round(exp_p + 1.96 * se_p, 4)],
-            scientific_verdict=f"Momentum conservation verified within {pct_err:.1f}% error.",
+            standard_deviation=stats["standard_deviation"],
+            standard_error_of_mean=stats["standard_error_of_mean"],
+            confidence_interval_95=stats["confidence_interval_95"],
+            scientific_verdict=verdict,
             discrepancy_sources=[
                 {"factor": "Track Surface Friction", "description": "Friction between wheels and track drains linear momentum over time."},
                 {"factor": "Collision Acoustic Dissipation", "description": "Sound and heat energy generated on contact."},
@@ -252,9 +249,10 @@ class CollisionExperiment(BaseExperiment):
         return ExperimentResult(
             experiment_type="collision",
             measurement_mode="manual",
+            provenance=MeasurementProvenance.USER_STOPWATCH.value if n > 0 else MeasurementProvenance.THEORETICAL_PREDICTION.value,
             parameters=theo.parameters,
             theoretical_value=p_theo,
-            experimental_value=round(exp_p, 4),
+            experimental_value=exp_p,
             primary_metric_name="total_momentum",
             primary_metric_unit="kg*m/s",
             error_analysis=error_analysis,
@@ -270,12 +268,12 @@ class CollisionExperiment(BaseExperiment):
         results: Dict[str, Any],
         student_question: Optional[str] = None,
     ) -> Dict[str, Any]:
-        mA = float(parameters.get("mass_a", 1.0))
-        mB = float(parameters.get("mass_b", 1.0))
         c_type = str(parameters.get("collision_type", "Elastic"))
         p_theo = float(results.get("theoretical_value", 1.0))
-        exp_p = float(results.get("experimental_value", p_theo))
-        pct_err = float(results.get("error_analysis", {}).get("percentage_error", 0.0))
+        raw_exp = results.get("experimental_value")
+        raw_pct = (results.get("error_analysis") or {}).get("percentage_error")
+        has_exp = raw_exp is not None and (results.get("error_analysis") or {}).get("sample_size", 1) > 0
+        pct_str = f"{float(raw_pct):.1f}%" if raw_pct is not None else "N/A"
 
         return {
             "status": "success",
@@ -285,12 +283,12 @@ class CollisionExperiment(BaseExperiment):
                 f"The total system momentum P = {p_theo:.2f} kg·m/s remains strictly invariant before and after collision."
             ),
             "why_observed_differs_from_theory": (
-                f"Observed post-collision momentum was {exp_p:.2f} kg·m/s ({pct_err:.1f}% discrepancy). "
+                f"Observed post-collision momentum was {float(raw_exp):.2f} kg·m/s ({pct_str} discrepancy). "
                 f"In {c_type.lower()} collisions, track friction and mechanical deformation absorb fractional momentum and kinetic energy."
-            ),
+            ) if has_exp else "No experimental collision observations have been recorded yet.",
             "role_of_measurement_error": "Photogate flag timing resolution (~1ms) limits instantaneous velocity measurement precision.",
             "parameter_sensitivity": "Equal mass carts (mA = mB) in elastic collisions completely exchange velocities.",
             "graph_interpretation": "Total momentum is a constant flat line over time, while kinetic energy drops sharply at impact in inelastic collisions.",
-            "conclusion": f"Momentum conservation holds within {pct_err:.1f}% error.",
+            "conclusion": f"Momentum conservation evaluated within {pct_str} discrepancy." if has_exp else f"Theoretical total momentum computed ({p_theo:.2f} kg·m/s). Record trials to compare.",
         }
 

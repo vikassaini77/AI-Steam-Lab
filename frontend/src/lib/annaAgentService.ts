@@ -12,17 +12,39 @@
 
 import { pushNotification } from './notificationStore';
 
+export interface AnnaStreamChunkObject {
+  delta?: string;
+  content?: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+export type AnnaStreamChunk = string | AnnaStreamChunkObject;
+
+export interface AnnaExperimentState {
+  experiment_type?: string;
+  current_metrics?: {
+    speed?: number | string;
+    angle?: number | string;
+    energy?: number | string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 export interface AnnaSession {
   uuid?: string;
   app_session_uuid?: string;
   id?: string;
-  run: (payload: { content: string; systemPrompt?: string } | string) => Promise<any> | AsyncIterable<any>;
-  refresh: () => Promise<any>;
+  run: (
+    payload: { content: string; systemPrompt?: string } | string
+  ) => Promise<unknown> | AsyncIterable<AnnaStreamChunk> | ReadableStream<unknown>;
+  refresh: () => Promise<unknown>;
 }
 
 export interface AnnaAgentRuntime {
   session: {
-    (options?: { submode?: string; systemPrompt?: string; [key: string]: any }): Promise<AnnaSession> | AnnaSession;
+    (options?: { submode?: string; systemPrompt?: string; [key: string]: unknown }): Promise<AnnaSession> | AnnaSession;
     attach: (uuid: string) => Promise<AnnaSession> | AnnaSession;
   };
 }
@@ -35,9 +57,9 @@ const activeSessionMap = new Map<string, AnnaSession>();
  */
 export function getAnnaRuntime(): AnnaAgentRuntime | null {
   if (typeof window === 'undefined') return null;
-  const anyWindow = window as any;
+  const anyWindow = window as unknown as { anna?: { agent?: AnnaAgentRuntime } };
   if (anyWindow.anna?.agent?.session) {
-    return anyWindow.anna.agent as AnnaAgentRuntime;
+    return anyWindow.anna.agent;
   }
   return null;
 }
@@ -120,7 +142,7 @@ export async function runAnnaTurn(
   session: AnnaSession,
   userMessage: string,
   isFollowUp: boolean,
-  experimentState: any,
+  experimentState: AnnaExperimentState | null | undefined,
   onToken: (token: string) => void
 ): Promise<string> {
   // Build contextual turn prompt
@@ -145,19 +167,29 @@ export async function runAnnaTurn(
 
   const runResult = await session.run(payload);
 
+  const isAsyncIterable = (val: unknown): val is AsyncIterable<AnnaStreamChunk> =>
+    typeof val === 'object' &&
+    val !== null &&
+    typeof (val as Record<symbol, unknown>)[Symbol.asyncIterator] === 'function';
+
+  const isReadableStream = (val: unknown): val is ReadableStream<Uint8Array | string> =>
+    typeof val === 'object' &&
+    val !== null &&
+    typeof (val as { getReader?: unknown }).getReader === 'function';
+
   // Handle AsyncIterable stream chunks
-  if (runResult && typeof (runResult as any)[Symbol.asyncIterator] === 'function') {
-    for await (const chunk of (runResult as any)) {
-      const text = typeof chunk === 'string' 
-        ? chunk 
+  if (isAsyncIterable(runResult)) {
+    for await (const chunk of runResult) {
+      const text = typeof chunk === 'string'
+        ? chunk
         : (chunk.delta || chunk.content || chunk.text || '');
       if (text) {
         fullResponse += text;
         onToken(text);
       }
     }
-  } else if (runResult && typeof (runResult as any).getReader === 'function') {
-    const reader = (runResult as any).getReader();
+  } else if (isReadableStream(runResult)) {
+    const reader = runResult.getReader();
     const decoder = new TextDecoder();
     while (true) {
       const { done, value } = await reader.read();
@@ -169,9 +201,10 @@ export async function runAnnaTurn(
       }
     }
   } else if (runResult) {
-    const text = typeof runResult === 'string' 
-      ? runResult 
-      : ((runResult as any).content || (runResult as any).text || JSON.stringify(runResult));
+    const obj = typeof runResult === 'object' ? (runResult as AnnaStreamChunkObject) : null;
+    const text = typeof runResult === 'string'
+      ? runResult
+      : (obj?.content || obj?.text || JSON.stringify(runResult));
     fullResponse = text;
     onToken(text);
   }

@@ -21,10 +21,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.experiments.base import (
     BaseExperiment,
     ExperimentMetadata,
+    MeasurementProvenance,
     TheoreticalResult,
     ExperimentResult,
     ErrorAnalysis,
     TimeSeriesPoint,
+    compute_sample_statistics,
+    extract_numeric_measurements,
 )
 from app.machine_learning.physics_engine import PhysicalUnit, validate_dt
 
@@ -289,20 +292,24 @@ class PendulumExperiment(BaseExperiment):
         t_theo = theo.primary_theoretical_value
 
         if not raw_observations:
-            # Handle empty / insufficient dataset gracefully
+            # Handle empty dataset gracefully without fabricating experimental metrics
             empty_error = ErrorAnalysis(
-                absolute_error=0.0,
-                percentage_error=0.0,
+                absolute_error=None,
+                percentage_error=None,
                 sample_size=0,
+                standard_deviation=None,
+                standard_error_of_mean=None,
+                confidence_interval_95=None,
                 scientific_verdict="No observations provided. Please record measurements via stopwatch or webcam.",
                 discrepancy_sources=[{"factor": "Empty Dataset", "description": "No measurements recorded."}],
             )
             return ExperimentResult(
                 experiment_type="pendulum",
                 measurement_mode="manual",
+                provenance=MeasurementProvenance.THEORETICAL_PREDICTION.value,
                 parameters=theo.parameters,
                 theoretical_value=t_theo,
-                experimental_value=0.0,
+                experimental_value=None,
                 primary_metric_name="period_seconds",
                 primary_metric_unit="s",
                 error_analysis=empty_error,
@@ -313,27 +320,28 @@ class PendulumExperiment(BaseExperiment):
             )
 
         # Detect whether observations are manual period measurements or CV continuous frames
-        has_period_inputs = any("period_s" in obs or "period" in obs for obs in raw_observations)
-        has_cv_coords = any("position" in obs or "position_x" in obs or "x_meters" in obs for obs in raw_observations)
+        has_period_inputs = any(isinstance(obs, dict) and ("period_s" in obs or "period" in obs) for obs in raw_observations)
+        has_cv_coords = any(
+            isinstance(obs, dict) and any(k in obs for k in ("position", "position_x", "x_meters", "angle_deg"))
+            for obs in raw_observations
+        )
 
         periods: List[float] = []
         experimental_series: List[TimeSeriesPoint] = []
         mode = "manual"
+        provenance = MeasurementProvenance.USER_STOPWATCH.value
 
         if has_period_inputs and not has_cv_coords:
-            # Mode A: Manual stopwatch measurements (e.g. [2.01, 2.05, 1.98])
+            # Mode A: Manual stopwatch measurements (reject invalid, negative, zero, NaN, Inf)
             mode = "manual"
-            for obs in raw_observations:
-                p_val = obs.get("period_s") or obs.get("period")
-                if p_val is not None:
-                    try:
-                        p_float = float(p_val)
-                        if math.isfinite(p_float) and p_float > 0.05:
-                            periods.append(p_float)
-                    except (ValueError, TypeError):
-                        continue
+            provenance = MeasurementProvenance.USER_STOPWATCH.value
+            periods = extract_numeric_measurements(
+                raw_observations,
+                ("period_s", "period"),
+                require_positive=True,
+                metric_label="period",
+            )
 
-            # Build mock series for manual points
             for i, p in enumerate(periods):
                 experimental_series.append(
                     TimeSeriesPoint(
@@ -342,63 +350,62 @@ class PendulumExperiment(BaseExperiment):
                     )
                 )
 
-        else:
-            # Mode B: CV-derived continuous tracking observations
+        elif has_cv_coords:
+            # Mode B: CV-derived or angular time-series tracking observations
             mode = "cv_derived"
-            # Extract timestamped displacement coordinates
+            provenance = MeasurementProvenance.WEBCAM_CV.value
+            L = float(theo.parameters.get("length", 1.0))
             clean_ts: List[float] = []
             clean_pos: List[float] = []
+            clean_raw_rows: List[Dict[str, Any]] = []
 
-            for obs in raw_observations:
-                t = obs.get("timestamp") or obs.get("time") or obs.get("dt_seconds")
-                x = obs.get("position") or obs.get("position_x") or obs.get("x_meters")
-                if t is not None and x is not None:
-                    try:
-                        t_f = float(t)
-                        x_f = float(x)
-                        if math.isfinite(t_f) and math.isfinite(x_f):
-                            clean_ts.append(t_f)
-                            clean_pos.append(x_f)
-                    except (ValueError, TypeError):
-                        continue
+            for idx, obs in enumerate(raw_observations):
+                t = next((obs[k] for k in ("timestamp", "time", "dt_seconds", "time_seconds") if k in obs and obs[k] is not None), None)
+                x = next((obs[k] for k in ("position", "position_x", "x_meters") if k in obs and obs[k] is not None), None)
+                ang = obs.get("angle_deg") if "angle_deg" in obs else None
+                if t is None or (x is None and ang is None):
+                    raise ValueError(f"Observation #{idx + 1} is missing valid timestamp or displacement coordinate.")
+                if isinstance(t, bool) or isinstance(x, bool) or isinstance(ang, bool):
+                    raise ValueError(f"Observation #{idx + 1} contains boolean measurement value.")
+                try:
+                    t_f = float(t)
+                    x_f = float(x) if x is not None else L * math.sin(math.radians(float(ang)))
+                except (ValueError, TypeError) as err:
+                    raise ValueError(f"Observation #{idx + 1} contains non-numeric coordinates.") from err
+                if not (math.isfinite(t_f) and math.isfinite(x_f)):
+                    raise ValueError(f"Observation #{idx + 1} contains non-finite coordinates (NaN/Inf).")
+                clean_ts.append(t_f)
+                clean_pos.append(x_f)
+                clean_raw_rows.append(obs)
 
             if len(clean_ts) >= 4:
-                # 1. Sort by timestamp
                 sorted_indices = np.argsort(clean_ts)
                 ts_arr = np.array(clean_ts)[sorted_indices]
                 pos_arr = np.array(clean_pos)[sorted_indices]
 
-                # Make timestamps relative to t0
                 ts_rel = ts_arr - ts_arr[0]
-
-                # 2. Extract oscillation periods via zero-crossings with deadband
-                # Center around mean displacement
                 centered_pos = pos_arr - np.mean(pos_arr)
 
-                # Positive zero-crossings: where signal crosses 0 from negative to positive
                 crossings: List[float] = []
                 for i in range(len(centered_pos) - 1):
                     if centered_pos[i] <= 0 and centered_pos[i + 1] > 0:
-                        # Linear interpolation for sub-frame crossing time accuracy
                         y1, y2 = centered_pos[i], centered_pos[i + 1]
                         t1, t2 = ts_rel[i], ts_rel[i + 1]
                         if y2 != y1:
                             t_cross = t1 + (-y1) * (t2 - t1) / (y2 - y1)
                             crossings.append(t_cross)
 
-                # Each pair of consecutive positive zero-crossings corresponds to 1 full oscillation period
                 if len(crossings) >= 2:
                     for i in range(len(crossings) - 1):
                         cycle_period = crossings[i + 1] - crossings[i]
-                        # Filter obvious anomalies (e.g. period must be positive and reasonable)
-                        if 0.1 <= cycle_period <= 20.0:
+                        if math.isfinite(cycle_period) and 0.05 <= cycle_period <= 30.0:
                             periods.append(cycle_period)
 
-                # Sample up to 100 points for experimental graph
                 step = max(1, len(ts_rel) // 100)
                 for i in range(0, len(ts_rel), step):
-                    v_val = raw_observations[i].get("velocity") or raw_observations[i].get("velocity_mps")
-                    a_val = raw_observations[i].get("acceleration") or raw_observations[i].get("acceleration_mps2")
+                    orig_idx = int(sorted_indices[i])
+                    v_val = clean_raw_rows[orig_idx].get("velocity") or clean_raw_rows[orig_idx].get("velocity_mps")
+                    a_val = clean_raw_rows[orig_idx].get("acceleration") or clean_raw_rows[orig_idx].get("acceleration_mps2")
                     experimental_series.append(
                         TimeSeriesPoint(
                             time=round(float(ts_rel[i]), 3),
@@ -407,31 +414,24 @@ class PendulumExperiment(BaseExperiment):
                             acceleration=round(float(a_val), 4) if a_val is not None else None,
                         )
                     )
-
-        # Statistical analysis across extracted periods
-        if periods:
-            n = len(periods)
-            mean_period = float(np.mean(periods))
-            std_period = float(np.std(periods, ddof=1)) if n > 1 else 0.0
-            se_period = float(std_period / math.sqrt(n)) if n > 1 else 0.05
-            # 95% Confidence Interval (approx. 1.96 * SE)
-            ci_half = 1.96 * se_period
-            ci_95 = [round(max(0.0, mean_period - ci_half), 4), round(mean_period + ci_half, 4)]
         else:
-            # Fallback if insufficient cycles were completed (e.g. observation too short)
-            mean_period = t_theo
-            std_period = 0.0
-            se_period = 0.0
-            ci_95 = [round(t_theo, 4), round(t_theo, 4)]
-            n = 0
+            raise ValueError(
+                "Unsupported observation payload: expected 'period_s'/'period' or timestamped displacement coordinates."
+            )
 
-        abs_error = abs(mean_period - t_theo)
-        pct_error = (abs_error / t_theo) * 100.0 if t_theo > 0 else 0.0
+        # Statistical analysis strictly grounded in actual observations (never substitutes t_theo)
+        stats = compute_sample_statistics(periods, t_theo, clamp_ci_non_negative=True)
+        n = int(stats["sample_size"])
+        mean_period: Optional[float] = stats["experimental_value"]
+        abs_error: Optional[float] = stats["absolute_error"]
+        pct_error: Optional[float] = stats["percentage_error"]
+        std_period: Optional[float] = stats["standard_deviation"]
+        se_period: Optional[float] = stats["standard_error_of_mean"]
+        ci_95: Optional[List[float]] = stats["confidence_interval_95"]
 
         # Detailed Discrepancy Attribution
         discrepancies: List[Dict[str, Any]] = []
 
-        # 1. Finite-amplitude contribution
         angle_deg = abs(float(parameters.get("angle_deg", 15.0)))
         if angle_deg > 15.0:
             small_angle_t = 2.0 * math.pi * math.sqrt(float(parameters.get("length", 1.0)) / float(parameters.get("gravity", 9.81)))
@@ -445,7 +445,6 @@ class PendulumExperiment(BaseExperiment):
                 ),
             })
 
-        # 2. Damping loss contribution
         damping_val = float(parameters.get("damping", 0.0))
         if damping_val > 0.0:
             discrepancies.append({
@@ -457,7 +456,6 @@ class PendulumExperiment(BaseExperiment):
                 ),
             })
 
-        # 3. Measurement instrument uncertainty
         if mode == "manual":
             discrepancies.append({
                 "factor": "Human Reaction Time Jitter",
@@ -472,8 +470,15 @@ class PendulumExperiment(BaseExperiment):
             })
 
         # Scientific Verdict
-        if n == 0:
-            verdict = "Incomplete observation: insufficient oscillation cycles detected to reliably compute period."
+        if n == 0 or mean_period is None:
+            verdict = "Incomplete observation: insufficient oscillation cycles detected to reliably compute experimental period."
+        elif pct_error is None:
+            verdict = f"Observed period ({mean_period:.3f}s) recorded, but percentage error is unavailable."
+        elif n == 1:
+            verdict = (
+                f"Single trial recorded ({mean_period:.3f}s vs theory {t_theo:.3f}s, {pct_error:.2f}% error). "
+                "Record at least 2 trials to compute sample standard deviation and standard error."
+            )
         elif pct_error <= 5.0:
             verdict = f"Excellent experimental agreement! Observed period ({mean_period:.3f}s) matches theory ({t_theo:.3f}s) within {pct_error:.1f}% error."
         elif pct_error <= 15.0:
@@ -482,11 +487,11 @@ class PendulumExperiment(BaseExperiment):
             verdict = f"Significant discrepancy observed ({pct_error:.1f}% error). Review string length calibration, large angle non-linearity, or timing technique."
 
         error_analysis = ErrorAnalysis(
-            absolute_error=round(abs_error, 4),
-            percentage_error=round(pct_error, 2),
+            absolute_error=abs_error,
+            percentage_error=pct_error,
             sample_size=n,
-            standard_deviation=round(std_period, 4),
-            standard_error_of_mean=round(se_period, 4),
+            standard_deviation=std_period,
+            standard_error_of_mean=se_period,
             confidence_interval_95=ci_95,
             discrepancy_sources=discrepancies,
             scientific_verdict=verdict,
@@ -495,9 +500,10 @@ class PendulumExperiment(BaseExperiment):
         return ExperimentResult(
             experiment_type="pendulum",
             measurement_mode=mode,
+            provenance=provenance if n > 0 else MeasurementProvenance.THEORETICAL_PREDICTION.value,
             parameters=theo.parameters,
             theoretical_value=round(t_theo, 4),
-            experimental_value=round(mean_period, 4),
+            experimental_value=mean_period,
             primary_metric_name="period_seconds",
             primary_metric_unit="s",
             error_analysis=error_analysis,
@@ -506,7 +512,7 @@ class PendulumExperiment(BaseExperiment):
             experimental_series=experimental_series,
             units=self.metadata.units,
             metadata={
-                "measured_frequency_hz": round(1.0 / mean_period, 4) if mean_period > 0 else 0.0,
+                "measured_frequency_hz": round(1.0 / mean_period, 4) if mean_period and mean_period > 0 else None,
                 "cycles_detected": n,
             },
         )
@@ -526,10 +532,11 @@ class PendulumExperiment(BaseExperiment):
         angle_deg = float(parameters.get("angle_deg", 15.0))
         mass = float(parameters.get("mass", 1.0))
 
-        t_theo = float(results.get("theoretical_value", 2.006))
-        t_exp = float(results.get("experimental_value", t_theo))
-        err_analysis = results.get("error_analysis", {})
-        pct_err = float(err_analysis.get("percentage_error", 0.0))
+        t_theo = float(results.get("theoretical_value") or results.get("primary_theoretical_value") or (2.0 * math.pi * math.sqrt(L / g)))
+        raw_exp = results.get("experimental_value")
+        err_analysis = results.get("error_analysis") or {}
+        raw_pct = err_analysis.get("percentage_error") if "percentage_error" in err_analysis else results.get("percentage_error")
+        has_experimental = raw_exp is not None and err_analysis.get("sample_size", 1) > 0
 
         # Core Pedagogical Sections
         what_demonstrates = (
@@ -540,10 +547,26 @@ class PendulumExperiment(BaseExperiment):
             f"(m·a = -m·g·sin(θ) ⟹ a = -g·sin(θ)), proving Galileo's discovery that pendulum period is independent of mass!"
         )
 
-        why_differs = (
-            f"Your measured experimental period is {t_exp:.3f}s compared to the theoretical period of {t_theo:.3f}s "
-            f"(percentage error: {pct_err:.1f}%).\n"
-        )
+        if has_experimental:
+            t_exp = float(raw_exp)
+            pct_str = f"{float(raw_pct):.2f}%" if raw_pct is not None else "N/A"
+            why_differs = (
+                f"Your measured experimental period is {t_exp:.3f}s compared to the theoretical period of {t_theo:.3f}s "
+                f"(percentage error: {pct_str}).\n"
+            )
+            conclusion = (
+                f"The experimental data compares against theoretical pendulum dynamics with a {pct_str} discrepancy. "
+                f"Within experimental uncertainty, the period is governed strictly by the length-to-gravity ratio √(L/g)."
+            )
+        else:
+            why_differs = (
+                f"No experimental measurements have been recorded yet. The theoretical prediction is {t_theo:.3f}s.\n"
+                "Once you record stopwatch trials or webcam measurements, real discrepancies will be evaluated here:\n"
+            )
+            conclusion = (
+                f"Theoretical model computed (T_theo = {t_theo:.3f}s). Record one or more experimental trials to validate against theory."
+            )
+
         if abs(angle_deg) > 15.0:
             why_differs += (
                 f"- Finite-Angle Non-Linearity: Because the release angle was {angle_deg}°, the small-angle approximation "
@@ -568,11 +591,6 @@ class PendulumExperiment(BaseExperiment):
             "shifted by a 90° phase angle (π/2 radians): when the bob passes through the central equilibrium point (x = 0), "
             "its velocity is at its absolute maximum, and all energy is stored as Kinetic Energy (KE). When the bob reaches "
             "its maximum swing endpoints, velocity drops to zero, and all energy transforms into Gravitational Potential Energy (PE)."
-        )
-
-        conclusion = (
-            f"The experimental data successfully confirms harmonic pendulum dynamics with a {pct_err:.1f}% margin of error. "
-            f"Within experimental uncertainty, the period is governed strictly by the length-to-gravity ratio √(L/g)."
         )
 
         return {

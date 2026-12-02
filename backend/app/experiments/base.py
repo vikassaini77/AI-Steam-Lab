@@ -8,9 +8,20 @@ Enforces:
 5. Consistent graphing time-series data structures.
 """
 from abc import ABC, abstractmethod
-from typing import Dict, Any, List, Optional, Type, Union
+from enum import Enum
+from typing import Dict, Any, List, Optional, Tuple, Type, Union
 import math
+import numpy as np
 from pydantic import BaseModel, Field
+
+
+class MeasurementProvenance(str, Enum):
+    """Explicit provenance taxonomy distinguishing predicted, simulated, demo, and observed data."""
+    THEORETICAL_PREDICTION = "theoretical_prediction"
+    USER_STOPWATCH = "user_stopwatch"
+    WEBCAM_CV = "webcam_cv"
+    SIMULATED_TELEMETRY = "simulated_telemetry"
+    PRESET_DEMO = "preset_demo"
 
 
 class ExperimentMetadata(BaseModel):
@@ -86,12 +97,12 @@ class TheoreticalResult(BaseModel):
 
 class ErrorAnalysis(BaseModel):
     """Rigorous scientific error analysis and uncertainty breakdown."""
-    absolute_error: float = Field(..., description="|Experimental - Theoretical|")
-    percentage_error: float = Field(..., description="Absolute error / Theoretical * 100%")
-    sample_size: int = Field(..., description="Number of independent physical observations or cycles")
-    standard_deviation: Optional[float] = Field(None, description="Sample standard deviation s")
-    standard_error_of_mean: Optional[float] = Field(None, description="Standard error SE = s / sqrt(N)")
-    confidence_interval_95: Optional[List[float]] = Field(None, description="95% confidence interval [lower, upper]")
+    absolute_error: Optional[float] = Field(None, description="|Experimental - Theoretical| (None when n == 0)")
+    percentage_error: Optional[float] = Field(None, description="Absolute error / |Theoretical| * 100% (None when n == 0 or theoretical == 0)")
+    sample_size: int = Field(0, ge=0, description="Number of independent physical observations or cycles")
+    standard_deviation: Optional[float] = Field(None, description="Sample standard deviation s using n-1 (requires n >= 2)")
+    standard_error_of_mean: Optional[float] = Field(None, description="Standard error SE = s / sqrt(N) (requires n >= 2)")
+    confidence_interval_95: Optional[List[float]] = Field(None, description="95% confidence interval [lower, upper] (requires n >= 2)")
     rmse: Optional[float] = Field(None, description="Root-mean-square error for trajectory curves")
     mae: Optional[float] = Field(None, description="Mean absolute error for trajectory curves")
     r_squared: Optional[float] = Field(None, description="Coefficient of determination R^2")
@@ -99,16 +110,20 @@ class ErrorAnalysis(BaseModel):
         default_factory=list,
         description="Detailed physical and instrumentation error breakdown"
     )
-    scientific_verdict: str = Field(..., description="Conclusion on whether observation agrees with theory within uncertainty")
+    scientific_verdict: str = Field(..., description="Conclusion grounded in observation count and uncertainty")
 
 
 class ExperimentResult(BaseModel):
     """Complete experimental result combining theoretical modeling, observations, and error analysis."""
     experiment_type: str = Field(..., description="Experiment identifier")
     measurement_mode: str = Field("manual", description="'manual' or 'cv_derived'")
+    provenance: str = Field(
+        MeasurementProvenance.USER_STOPWATCH.value,
+        description="Data provenance (theoretical_prediction, user_stopwatch, webcam_cv, simulated_telemetry, preset_demo)",
+    )
     parameters: Dict[str, Any] = Field(..., description="Input parameters used")
     theoretical_value: float = Field(..., description="Theoretical baseline value")
-    experimental_value: float = Field(..., description="Measured experimental value")
+    experimental_value: Optional[float] = Field(None, description="Measured experimental value (None when n == 0)")
     primary_metric_name: str = Field(..., description="Metric name (e.g. period_seconds)")
     primary_metric_unit: str = Field(..., description="Unit (e.g. s)")
     error_analysis: ErrorAnalysis = Field(..., description="Comprehensive error breakdown")
@@ -117,6 +132,110 @@ class ExperimentResult(BaseModel):
     experimental_series: List[TimeSeriesPoint] = Field(default_factory=list, description="Experimental observation points")
     units: Dict[str, str] = Field(default_factory=dict, description="Units mapping")
     metadata: Optional[Dict[str, Any]] = Field(None, description="Additional experiment metadata")
+
+
+def extract_numeric_measurements(
+    raw_observations: List[Dict[str, Any]],
+    candidate_keys: Tuple[str, ...],
+    *,
+    require_positive: bool = True,
+    metric_label: str = "measurement",
+) -> List[float]:
+    """
+    Validates and extracts finite scalar measurements from raw observations.
+    Explicitly rejects booleans, non-numeric values, NaN, +/-Inf, and (when require_positive=True)
+    negative or zero-duration values.
+    """
+    extracted: List[float] = []
+    for idx, obs in enumerate(raw_observations):
+        if not isinstance(obs, dict):
+            raise ValueError(f"Observation #{idx + 1} must be an object.")
+        raw_val = None
+        matched_key = None
+        for key in candidate_keys:
+            if key in obs and obs[key] is not None:
+                raw_val = obs[key]
+                matched_key = key
+                break
+        if matched_key is None:
+            raise ValueError(
+                f"Observation #{idx + 1} is missing a valid {metric_label} field "
+                f"(expected one of: {', '.join(candidate_keys)})."
+            )
+        if isinstance(raw_val, bool):
+            raise ValueError(f"Observation #{idx + 1} ({matched_key}) cannot be boolean.")
+        try:
+            val = float(raw_val)
+        except (ValueError, TypeError) as err:
+            raise ValueError(f"Observation #{idx + 1} ({matched_key}) must be numeric, got {raw_val!r}.") from err
+        if not math.isfinite(val):
+            raise ValueError(f"Observation #{idx + 1} ({matched_key}) must be finite, got {val}.")
+        if require_positive and val <= 0.0:
+            raise ValueError(
+                f"Observation #{idx + 1} ({matched_key}) must be strictly positive (> 0), got {val}."
+            )
+        extracted.append(val)
+    return extracted
+
+
+def compute_sample_statistics(
+    samples: List[float],
+    theoretical_value: float,
+    *,
+    clamp_ci_non_negative: bool = True,
+) -> Dict[str, Optional[Any]]:
+    """
+    Computes scientifically valid sample statistics from real observations:
+    - n == 0: all experimental statistics are None (never substitutes theoretical values).
+    - n == 1: computes mean, absolute_error, percentage_error; SD, SE, CI95 remain None.
+    - n >= 2: computes mean, sample SD (ddof=1), SE = SD/sqrt(n), 95% CI, absolute_error, percentage_error.
+    """
+    n = len(samples)
+    if n == 0:
+        return {
+            "sample_size": 0,
+            "experimental_value": None,
+            "absolute_error": None,
+            "percentage_error": None,
+            "standard_deviation": None,
+            "standard_error_of_mean": None,
+            "confidence_interval_95": None,
+        }
+
+    mean_val = float(np.mean(samples))
+    abs_err = abs(mean_val - theoretical_value)
+    pct_err: Optional[float] = (
+        round((abs_err / abs(theoretical_value)) * 100.0, 2)
+        if (math.isfinite(theoretical_value) and abs(theoretical_value) > 1e-12)
+        else None
+    )
+
+    if n == 1:
+        return {
+            "sample_size": 1,
+            "experimental_value": round(mean_val, 4),
+            "absolute_error": round(abs_err, 4),
+            "percentage_error": pct_err,
+            "standard_deviation": None,
+            "standard_error_of_mean": None,
+            "confidence_interval_95": None,
+        }
+
+    std_val = float(np.std(samples, ddof=1))
+    se_val = float(std_val / math.sqrt(n))
+    ci_half = 1.96 * se_val
+    ci_low = max(0.0, mean_val - ci_half) if clamp_ci_non_negative else (mean_val - ci_half)
+    ci_high = mean_val + ci_half
+
+    return {
+        "sample_size": n,
+        "experimental_value": round(mean_val, 4),
+        "absolute_error": round(abs_err, 4),
+        "percentage_error": pct_err,
+        "standard_deviation": round(std_val, 4),
+        "standard_error_of_mean": round(se_val, 4),
+        "confidence_interval_95": [round(ci_low, 4), round(ci_high, 4)],
+    }
 
 
 class BaseExperiment(ABC):

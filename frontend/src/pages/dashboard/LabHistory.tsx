@@ -17,21 +17,32 @@ import {
 } from 'lucide-react';
 import { pushNotification } from '../../lib/notificationStore';
 import { getApiBaseUrl, getAuthHeaders } from '../../lib/api';
+import {
+  ExperimentReportSnapshot,
+  StorageSyncStatus,
+  triggerReportDownload,
+} from '../../lib/reportSnapshot';
+import { PROVENANCE_META, MeasurementProvenance } from '../../lib/scientificAnalysis';
 
 interface Experiment {
   id: string;
   name: string;
   date: string;
   experimentType?: string;
+  dataSource?: string;
+  storageSyncStatus?: StorageSyncStatus;
+  reportSnapshot?: ExperimentReportSnapshot;
   metrics: {
     subject?: string;
     tier?: string;
+    data_source?: string;
     tracking_method?: string;
     target_color?: string;
     accuracy?: string;
     fps?: string;
     velocity_peak?: string;
     displacement_max?: string;
+    gravity_configured?: string;
     gravity_verified?: string;
     sync_percentage?: string;
     pe_max?: string;
@@ -39,6 +50,64 @@ interface Experiment {
     roundtable?: string;
   };
 }
+
+const getSyncBadgeMeta = (sync?: StorageSyncStatus) => {
+  switch (sync?.sync_state) {
+    case 'cloud_synced':
+      return {
+        label: 'Cloud Synchronized',
+        classes: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
+      };
+    case 'unauthenticated_cloud_skipped':
+      return {
+        label: 'Local Only (Unauthenticated)',
+        classes: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
+      };
+    case 'cloud_sync_failed':
+      return {
+        label: 'Local Only (Sync Failed)',
+        classes: 'text-red-300 bg-red-500/10 border-red-500/20',
+      };
+    default:
+      return {
+        label: 'Local Archive Only',
+        classes: 'text-slate-300 bg-white/5 border-white/10',
+      };
+  }
+};
+
+const getProvenanceBadgeMeta = (rawSource?: string) => {
+  switch (rawSource) {
+    case 'stopwatch_trial':
+    case 'manual_trial':
+      return {
+        label: 'User Stopwatch Trial',
+        classes: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
+      };
+    case 'webcam_cv':
+    case 'vision_tracking':
+      return {
+        label: 'Webcam CV',
+        classes: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/20',
+      };
+    case 'preset_demo':
+      return {
+        label: 'Preset Demo Data',
+        classes: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
+      };
+    case 'simulated_telemetry':
+    case 'simulation':
+      return {
+        label: 'Simulated Telemetry',
+        classes: 'text-violet-300 bg-violet-500/10 border-violet-500/20',
+      };
+    default:
+      return {
+        label: 'Recorded Session',
+        classes: 'text-slate-300 bg-white/5 border-white/10',
+      };
+  }
+};
 
 export default function LabHistory() {
   const navigate = useNavigate();
@@ -71,17 +140,26 @@ export default function LabHistory() {
                   name: item.name || 'Physics Experiment',
                   date: item.date || new Date().toISOString().split('T')[0],
                   experimentType: (item.experimentType || item.experiment_type || item.type || 'pendulum').toLowerCase().trim(),
+                  dataSource: item.data_source || item.metrics?.data_source || item.dataSource,
+                  storageSyncStatus: item.storage_sync_status || {
+                    storage_location: 'local_browser_archive',
+                    sync_state: 'local_only',
+                    authenticated: false,
+                    label: 'Local Browser Archive Only (Not Cloud-Synced)',
+                  },
+                  reportSnapshot: item.reportSnapshot,
                   metrics: {
                     subject: item.metrics?.subject || 'Physics',
                     tier: item.metrics?.tier || 'Local Archive',
-                    tracking_method: item.metrics?.tracking_method || 'Interactive Simulation',
-                    target_color: item.metrics?.target_color || 'Calibrated Target',
-                    accuracy: item.metrics?.accuracy || 'Verified (100%)',
-                    fps: item.metrics?.fps || '60 FPS',
+                    data_source: item.data_source || item.metrics?.data_source || item.dataSource,
+                    tracking_method: item.metrics?.tracking_method || 'Not Specified',
+                    target_color: item.metrics?.target_color || 'N/A',
+                    accuracy: item.metrics?.accuracy || 'N/A',
+                    fps: item.metrics?.fps || 'N/A',
                     velocity_peak: item.metrics?.velocity_peak || 'N/A',
                     displacement_max: item.metrics?.displacement_max || 'N/A',
-                    gravity_verified: item.metrics?.gravity_verified || '9.81 m/s²',
-                    sync_percentage: item.metrics?.sync_percentage || '100%',
+                    gravity_configured: item.metrics?.gravity_configured || item.metrics?.gravity_verified || 'N/A',
+                    sync_percentage: item.metrics?.sync_percentage || 'N/A',
                     pe_max: item.metrics?.pe_max || 'N/A',
                     ke_max: item.metrics?.ke_max || 'N/A',
                     roundtable: item.metrics?.roundtable,
@@ -104,10 +182,12 @@ export default function LabHistory() {
         name?: string;
         experiment_type?: string;
         type?: string;
+        data_source?: string;
         created_at?: string;
         timestamp?: number;
         provenance?: {
           computation_version?: string;
+          source?: string;
           model?: { name?: string };
           fps?: number;
           reproduction_formula?: string;
@@ -116,6 +196,9 @@ export default function LabHistory() {
         calibration?: { target_color?: string };
         metrics?: {
           r_squared?: number;
+          data_source?: string;
+          tracking_method?: string;
+          target_color?: string;
           final_velocity?: number | string;
           velocity_peak?: number | string;
           potential_energy?: number | string;
@@ -123,6 +206,7 @@ export default function LabHistory() {
           accuracy?: string;
           fps?: string;
           displacement_max?: string;
+          gravity_configured?: string;
           gravity_verified?: string;
           sync_percentage?: string;
           pe_max?: string;
@@ -157,20 +241,28 @@ export default function LabHistory() {
               name: item.name || typeName,
               date: dateStr,
               experimentType: (item.experiment_type || item.type || 'pendulum').toLowerCase().trim(),
+              dataSource: item.data_source || item.metrics?.data_source || item.provenance?.source,
+              storageSyncStatus: {
+                storage_location: 'cloud_database',
+                sync_state: 'cloud_synced',
+                authenticated: true,
+                label: 'Synchronized to Cloud Archive',
+              },
               metrics: {
                 subject: 'Physics',
-                tier: item.provenance?.computation_version || 'Production',
-                tracking_method: item.provenance?.model?.name || item.model_name || 'PhysicsEngine',
-                target_color: item.calibration?.target_color || 'Calibrated Target',
-                accuracy: item.metrics?.r_squared !== undefined ? `${(item.metrics.r_squared * 100).toFixed(1)}%` : 'Verified (100%)',
-                fps: item.provenance?.fps ? `${item.provenance.fps} FPS` : '60 FPS',
+                tier: item.provenance?.computation_version || 'Analytical Model',
+                data_source: item.data_source || item.metrics?.data_source || item.provenance?.source,
+                tracking_method: item.provenance?.model?.name || item.model_name || item.metrics?.tracking_method || 'Not Specified',
+                target_color: item.calibration?.target_color || item.metrics?.target_color || 'N/A',
+                accuracy: item.metrics?.r_squared !== undefined ? `${(item.metrics.r_squared * 100).toFixed(1)}%` : (item.metrics?.accuracy || 'N/A'),
+                fps: item.provenance?.fps ? `${item.provenance.fps} FPS` : (item.metrics?.fps || 'N/A'),
                 velocity_peak: item.metrics?.final_velocity !== undefined ? `${Number(item.metrics.final_velocity).toFixed(2)} m/s` : (item.metrics?.velocity_peak !== undefined ? `${Number(item.metrics.velocity_peak).toFixed(2)} m/s` : 'N/A'),
                 displacement_max: item.input_data?.height !== undefined ? `${item.input_data.height} m` : (item.input_data?.length !== undefined ? `${item.input_data.length} m` : 'N/A'),
-                gravity_verified: item.input_data?.gravity !== undefined ? `${item.input_data.gravity} m/s²` : '9.81 m/s²',
-                sync_percentage: '100%',
+                gravity_configured: item.input_data?.gravity !== undefined ? `${item.input_data.gravity} m/s²` : (item.metrics?.gravity_configured || item.metrics?.gravity_verified || 'N/A'),
+                sync_percentage: item.metrics?.sync_percentage || 'N/A',
                 pe_max: item.metrics?.potential_energy !== undefined ? `${Number(item.metrics.potential_energy).toFixed(2)} J` : (item.metrics?.pe_max || 'N/A'),
                 ke_max: item.metrics?.kinetic_energy !== undefined ? `${Number(item.metrics.kinetic_energy).toFixed(2)} J` : (item.metrics?.ke_max || 'N/A'),
-                roundtable: item.roundtable || (item.provenance?.reproduction_formula ? `**Authoritative Kinematics**: Theoretical reproduction confirmed via formula: ${item.provenance.reproduction_formula}. Server-side analytical integration verified.` : undefined),
+                roundtable: item.roundtable || (item.provenance?.reproduction_formula ? `**Authoritative Kinematics (Theoretical Model)**: Server analytical calculation recorded using formula: ${item.provenance.reproduction_formula}. Not an independent physical instrument verification.` : undefined),
               },
             };
           });
@@ -219,96 +311,72 @@ export default function LabHistory() {
   const handleDownloadPDF = async (exp: Experiment) => {
     pushNotification("⚡ Compiling scientific PDF report...", "xp");
     const expMetrics = exp.metrics || {};
-    try {
-      const response = await fetch(`${apiHost}/api/experiments/generate-report`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          experiment_name: exp.name || 'Physics Experiment',
+    const headers = await getAuthHeaders().catch(() => ({} as Record<string, string>));
+    const provKey = (exp.dataSource || expMetrics.data_source || 'theoretical_prediction') as MeasurementProvenance;
+    const provMeta = PROVENANCE_META[provKey] || PROVENANCE_META.theoretical_prediction;
+    const snapshot: ExperimentReportSnapshot = exp.reportSnapshot
+      ? {
+          ...exp.reportSnapshot,
+          storage_sync_status: exp.storageSyncStatus || exp.reportSnapshot.storage_sync_status,
+        }
+      : {
+          experiment_id: exp.id,
+          experiment_type: exp.experimentType || 'physics',
+          experiment_title: exp.name || 'Physics Experiment',
           student_name: 'NeuroLab Scholar',
-          metrics: {
-            displacement: expMetrics.displacement_max || 'N/A',
-            velocity_peak: expMetrics.velocity_peak || 'N/A',
-            gravity_verified: expMetrics.gravity_verified || 'N/A',
-            sync_percentage: expMetrics.sync_percentage || 'N/A'
+          configuration: {
+            'Configured Displacement / Length': expMetrics.displacement_max || 'N/A',
+            'Configured Gravity': expMetrics.gravity_configured || expMetrics.gravity_verified || 'N/A',
           },
-          ai_summary: expMetrics.roundtable?.replace(/\*\*[a-zA-Z\s]+\*\*:\s/g, '') || 'Experiment successfully logged.'
-        })
-      });
+          measurement_provenance: provKey,
+          measurement_source_label: provMeta.label,
+          recorded_trials: [],
+          trial_unit: 's',
+          theoretical_predictions: {
+            'Peak Velocity': expMetrics.velocity_peak || 'N/A',
+            'Max PE': expMetrics.pe_max || 'N/A',
+            'Max KE': expMetrics.ke_max || 'N/A',
+          },
+          experimental_statistics: {
+            sample_size: 0,
+            experimental_mean: null,
+            sample_standard_deviation: null,
+            standard_error: null,
+            percentage_error: null,
+          },
+          simulated_telemetry:
+            provKey === 'preset_demo' || provKey === 'simulated_telemetry'
+              ? {
+                  Tracking: expMetrics.tracking_method || 'Simulated',
+                  Sync: expMetrics.sync_percentage || 'N/A',
+                }
+              : null,
+          generated_at: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+          calculation_method: expMetrics.tracking_method || 'Archived Summary Record',
+          report_origin: 'Server-Generated Report',
+          storage_sync_status: exp.storageSyncStatus || {
+            storage_location: 'local_browser_archive',
+            sync_state: 'local_only',
+            authenticated: false,
+            label: 'Local Browser Archive Only (Not Cloud-Synced)',
+          },
+          verification_status: {
+            status: 'archived_unverified',
+            label: 'Archived Record Summary (Physical Observations Not Independently Verified)',
+            scope: 'Exported from archived telemetry without external physical instrument certification.',
+            is_scientifically_verified: false,
+            is_physically_authenticated: false,
+          },
+          summary: expMetrics.roundtable?.replace(/\*\*/g, '') || 'Archived experiment snapshot.',
+        };
 
-      if (response.ok) {
-        const data = await response.json();
-        const downloadUrl = `${apiHost}${data.download_url}`;
-        const a = document.createElement('a');
-        a.href = downloadUrl;
-        a.download = data.filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        pushNotification("Lab Report PDF downloaded successfully! 📄", "badge");
-      } else {
-        throw new Error();
-      }
-    } catch {
-      // Offline fallback: Generate HTML report blob
-      const htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Lab Report: ${exp.name || 'Physics Experiment'}</title>
-  <style>
-    body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 40px; color: #333; max-width: 800px; margin: 0 auto; line-height: 1.6; }
-    h1 { color: #0e7490; border-bottom: 2px solid #0891b2; padding-bottom: 10px; margin-bottom: 30px; }
-    h2 { color: #0891b2; margin-top: 40px; border-bottom: 1px solid #e5e7eb; padding-bottom: 8px; }
-    .metric { margin: 12px 0; font-size: 16px; }
-    .label { font-weight: 600; width: 180px; display: inline-block; color: #4b5563; }
-    .value { font-weight: 700; color: #111827; }
-    .summary { background: #f3f4f6; padding: 20px; border-radius: 12px; margin-top: 20px; border-left: 4px solid #0891b2; }
-    .dialogue { white-space: pre-wrap; }
-    .footer { margin-top: 50px; font-size: 12px; color: #9ca3af; text-align: center; border-top: 1px solid #e5e7eb; padding-top: 20px; }
-  </style>
-</head>
-<body>
-  <h1>NeuroLab Scientific Report</h1>
-  
-  <div class="metric"><span class="label">Experiment Name:</span> <span class="value">${exp.name || 'Physics Experiment'}</span></div>
-  <div class="metric"><span class="label">Date Recorded:</span> <span class="value">${exp.date || new Date().toISOString().split('T')[0]}</span></div>
-  <div class="metric"><span class="label">Subject Area:</span> <span class="value">${expMetrics.subject || 'Physics'}</span></div>
-  
-  <h2>Kinematics & Telemetry</h2>
-  <div class="metric"><span class="label">Peak Velocity:</span> <span class="value">${expMetrics.velocity_peak || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Max Amplitude:</span> <span class="value">${expMetrics.displacement_max || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Gravity Verified:</span> <span class="value">${expMetrics.gravity_verified || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Simulation Sync:</span> <span class="value">${expMetrics.sync_percentage || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Max Potential Energy:</span> <span class="value">${expMetrics.pe_max || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Max Kinetic Energy:</span> <span class="value">${expMetrics.ke_max || 'N/A'}</span></div>
-  
-  <h2>Computer Vision Details</h2>
-  <div class="metric"><span class="label">Tracking Method:</span> <span class="value">${expMetrics.tracking_method || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Tracking Target:</span> <span class="value">${expMetrics.target_color || 'N/A'}</span></div>
-  <div class="metric"><span class="label">Tracking Confidence:</span> <span class="value">${expMetrics.accuracy || 'N/A'} @ ${expMetrics.fps || 'N/A'}</span></div>
-
-  <h2>Scientific Roundtable Summary</h2>
-  <div class="summary">
-    <div class="dialogue">${expMetrics.roundtable || 'No dialogue logged.'}</div>
-  </div>
-  
-  <div class="footer">
-    Generated offline by NeuroLab AI Assistant • ${new Date().toLocaleString()}
-  </div>
-</body>
-</html>`;
-
-      const blob = new Blob([htmlContent], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${exp.name.replace(/\s+/g, '_')}_Report.html`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      pushNotification("Offline simulated Lab Report downloaded successfully! 📄", "xp");
+    const result = await triggerReportDownload(snapshot, apiHost, headers);
+    if (result.mode === 'server_pdf') {
+      pushNotification("Lab Report PDF downloaded successfully! 📄", "badge");
+    } else if (result.mode === 'server_html') {
+      pushNotification("Server HTML Lab Report downloaded! 📄", "info");
+    } else {
+      pushNotification("Offline Local HTML Report downloaded (not verified by server). 📄", "info");
     }
   };
 
@@ -497,12 +565,14 @@ export default function LabHistory() {
             const parsedDialogues = parseRoundtable(expMetrics.roundtable);
             const isExpanded = expandedId === exp.id;
             
-            // Map subjects dynamically
+            // Map subjects & provenance dynamically without fabricated fallbacks
             const subject = expMetrics.subject || "Physics";
-            const trackingMethod = expMetrics.tracking_method || "Client Edge CV";
-            const targetColor = expMetrics.target_color || "Red";
-            const accuracy = expMetrics.accuracy || "99.2%";
-            const fps = expMetrics.fps || "60 FPS";
+            const provenanceBadge = getProvenanceBadgeMeta(exp.dataSource || expMetrics.data_source);
+            const syncBadge = getSyncBadgeMeta(exp.storageSyncStatus);
+            const trackingMethod = expMetrics.tracking_method || "Not Specified";
+            const targetColor = expMetrics.target_color || "N/A";
+            const accuracy = expMetrics.accuracy || "N/A";
+            const fps = expMetrics.fps || "N/A";
             const tc = String(targetColor).toLowerCase();
             const dotBg = tc === 'red' ? '#ff3366' : tc === 'green' ? '#00ff88' : '#00d4ff';
 
@@ -521,13 +591,19 @@ export default function LabHistory() {
                   
                   {/* Left Block: Subject, Title, Date */}
                   <div className="lg:col-span-4 space-y-3">
-                    <div className="flex gap-2 items-center">
+                    <div className="flex flex-wrap gap-2 items-center">
                       <span className={`px-2.5 py-0.5 text-[9px] font-black rounded border tracking-wider uppercase ${
                         subject === 'Physics'
                           ? 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20'
                           : 'text-purple-400 bg-purple-500/10 border-purple-500/20'
                       }`}>
                         {subject}
+                      </span>
+                      <span className={`px-2.5 py-0.5 text-[9px] font-black rounded border tracking-wider uppercase ${provenanceBadge.classes}`}>
+                        {provenanceBadge.label}
+                      </span>
+                      <span className={`px-2.5 py-0.5 text-[9px] font-black rounded border tracking-wider uppercase ${syncBadge.classes}`}>
+                        {syncBadge.label}
                       </span>
                       <span className="text-[10px] text-gray-500 font-bold flex items-center gap-1">
                         <Clock className="w-3.5 h-3.5" />
@@ -541,7 +617,7 @@ export default function LabHistory() {
                     <div className="p-3 bg-black/35 rounded-2xl border border-white/5 space-y-2">
                       <span className="text-[8px] text-gray-500 uppercase font-black tracking-widest flex items-center gap-1">
                         <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-                        Object Detection Parameter
+                        Object Detection &amp; Provenance
                       </span>
                       
                       <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-gray-400">
@@ -553,13 +629,13 @@ export default function LabHistory() {
                         <div className="flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: dotBg }} />
                           <span>Target:</span>
-                          <span className="text-white font-bold">{targetColor} bob</span>
+                          <span className="text-white font-bold">{targetColor === 'N/A' ? 'N/A' : `${targetColor} bob`}</span>
                         </div>
                         <div className="flex items-center gap-1.5 col-span-2">
                           <Activity className="w-3 h-3 text-emerald-400" />
                           <span>Accuracy:</span>
                           <span className="text-emerald-400 font-bold">{accuracy}</span>
-                          <span className="text-gray-600">@ {fps}</span>
+                          <span className="text-gray-600">{fps === 'N/A' ? '' : `@ ${fps}`}</span>
                         </div>
                       </div>
                     </div>
@@ -578,8 +654,8 @@ export default function LabHistory() {
                     </div>
 
                     <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Gravity Constant</span>
-                      <h4 className="text-base font-black text-emerald-400">{expMetrics.gravity_verified || 'N/A'}</h4>
+                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Configured Gravity</span>
+                      <h4 className="text-base font-black text-emerald-400">{expMetrics.gravity_configured || expMetrics.gravity_verified || 'N/A'}</h4>
                     </div>
 
                     <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
