@@ -1,14 +1,41 @@
 # Anna App Store Review Response — NeuroLab AI (`App ID: 744`, `neurolab-ai`)
 
-**Reviewed Version:** `0.1.8`  
-**Target Resubmission Version:** `0.1.9`  
+**Reviewed Version:** `0.1.9` (Follow-up to `0.1.8`)  
+**Target Resubmission Version:** `0.1.10`  
 **Review Evidence Directory:** `review-evidence/`
 
-Thank you to the Anna App Store review team for the detailed v0.1.8 evaluation. All reported findings (**NL-001**, **NL-002**, **NL-003**) and the AI Tutor mathematical rendering recommendation have been addressed and independently verified.
+Thank you to the Anna App Store review team for retesting `v0.1.9` and sharing clear reproduction evidence (`NeuroLab-AI-v0.1.9-Review-EN.pdf`). All three required changes from the December 7 evaluation — plus offline/host-runtime AI Tutor resilience — have been resolved and verified against the built production UI bundle in offline mode.
 
 ---
 
-## Finding-by-Finding Response
+## December 7 (`v0.1.9` -> `v0.1.10`) Requested Changes Response
+
+### 1. Direct-Entry Values Identified as Manual Entries (Not Stopwatch Trials)
+> **Status:** Resolved & Verified (`review-evidence/screenshots/09-manual-trials-provenance.png`, `ReviewV019Changes.regression.test.tsx`, `test_nl004_manual_provenance_and_pdf.py`)
+
+- Direct inputs typed through **Add Trial** now record provenance `'user_manual'` (`Manual Entry` on trial chips and `User-Entered Manual Trials` across Graphs & Analysis, History badges, HTML reports, and PDF reports), completely separated from `'user_stopwatch'` (`Stopwatch Trial`).
+- Backend `POST /api/experiments/measure/{exp_id}` and `/api/experiments/generate-report` preserve `user_manual` and per-trial `[Manual Entry]` tags cleanly.
+
+### 2. History Displays Experiment-Specific `Mean Period 5.000 s` (Not `Peak Velocity`)
+> **Status:** Resolved & Verified (`review-evidence/screenshots/10-history-mean-period.png`, `ReviewV019Changes.regression.test.tsx`)
+
+- Removed the overload where experimental mean period was stored in `metrics.velocity_peak`.
+- **History & Records** now displays **`Mean Period`** (`5.000 s`), **`Configured Length`** (`1 m`), **`Recorded Trials`**, **`Theoretical Period`**, and **`User Manual Entry`** badge (`Samples: 2 Trial(s)`). `Peak Velocity` is reserved strictly for records carrying speed values in `m/s`.
+
+### 3. PDF-Labelled Actions Always Deliver Real `.pdf` Binaries (Even Offline)
+> **Status:** Resolved & Verified (`review-evidence/sample-reports/04_pendulum_manual_entries_workspace_offline.pdf`, `05_pendulum_manual_entries_history_offline.pdf`)
+
+- **Export Report PDF** and **Download Lab PDF** now use a client-side vector PDF builder (`jsPDF`) whenever the remote backend PDF endpoint is unavailable, guaranteeing genuine `.pdf` (`%PDF-`) downloads containing full provenance (`User-Entered Manual Trials`), trial breakdown (`#1: 4.800 s [Manual Entry], #2: 5.200 s [Manual Entry]`), statistics, and unverified status disclosure.
+- Standalone offline HTML remains available via explicit separate **Export HTML** / **HTML** buttons.
+
+### 4. AI Tutor Offline & Host-Runtime Fallback
+> **Status:** Hardened & Verified (`review-evidence/screenshots/11-offline-tutor-fallback.png`, `ReviewV019Changes.regression.test.tsx`)
+
+- Hardened `runAnnaTurn` against empty host-agent payloads and added a local physics reference fallback in both Workspace Tab 5 and standalone AI Tutor chat so learners receive KaTeX-rendered formulas and experiment-anchored explanations even in offline/restricted environments.
+
+---
+
+## Prior (`v0.1.8`) Finding-by-Finding History
 
 ### 1. NL-001 (P1 Required) — Experimental Results Without Trials
 > **Status:** Resolved & Verified (`review-evidence/screenshots/01`–`04`, `review-evidence/sample-reports/01`–`02`)

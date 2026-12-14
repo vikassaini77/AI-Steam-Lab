@@ -72,6 +72,7 @@ class ExperimentReportSnapshot(BaseModel):
     measurement_provenance: str = Field(default="theoretical_prediction")
     measurement_source_label: str = Field(default="Theoretical Prediction Only (No Physical Trials)")
     recorded_trials: List[float] = Field(default_factory=list)
+    recorded_trial_sources: List[str] = Field(default_factory=list)
     trial_unit: str = Field(default="s")
     theoretical_predictions: Dict[str, Any] = Field(default_factory=dict)
     experimental_statistics: Dict[str, Any] = Field(default_factory=dict)
@@ -225,6 +226,25 @@ def _snapshot_digest_payload(snap: ExperimentReportSnapshot) -> Dict[str, Any]:
         "simulated_telemetry": snap.simulated_telemetry,
         "calculation_method": snap.calculation_method,
     }
+
+
+_PROVENANCE_SHORT_LABELS = {
+    "user_manual": "Manual Entry",
+    "user_stopwatch": "Stopwatch Trial",
+    "user_mixed": "Stopwatch & Manual",
+    "webcam_cv": "Webcam CV",
+    "preset_demo": "Demo Preset",
+    "simulated_telemetry": "Simulated",
+    "theoretical_prediction": "Theoretical",
+}
+
+
+def _format_trial_with_source(index: int, value: float, unit: str, sources: List[str]) -> str:
+    base = f"#{index + 1}: {value:.3f} {unit}".strip()
+    if 0 <= index < len(sources):
+        src_label = _PROVENANCE_SHORT_LABELS.get(sources[index], sources[index])
+        return f"{base} [{src_label}]"
+    return base
 
 
 def generate_pdf_report(
@@ -417,7 +437,10 @@ def generate_pdf_report(
         exp_rows.append(["Measurement Provenance", snap.measurement_source_label])
         exp_rows.append(["Recorded Trial Count (n)", str(n_trials)])
         if n_trials > 0:
-            trials_str = ", ".join(f"#{i + 1}: {t:.3f} {snap.trial_unit}".strip() for i, t in enumerate(snap.recorded_trials))
+            trials_str = ", ".join(
+                _format_trial_with_source(i, t, snap.trial_unit, snap.recorded_trial_sources)
+                for i, t in enumerate(snap.recorded_trials)
+            )
             exp_rows.append(["Individual Trial Values", Paragraph(xml_escape(trials_str), body_style)])
         else:
             exp_rows.append(["Individual Trial Values", "None recorded (0 trials)"])
@@ -524,7 +547,10 @@ def generate_html_report(
     n_trials = len(snap.recorded_trials)
     stats = snap.experimental_statistics or {}
     trials_text = (
-        ", ".join(f"#{i + 1}: {t:.3f} {snap.trial_unit}".strip() for i, t in enumerate(snap.recorded_trials))
+        ", ".join(
+            _format_trial_with_source(i, t, snap.trial_unit, snap.recorded_trial_sources)
+            for i, t in enumerate(snap.recorded_trials)
+        )
         if n_trials > 0
         else "None recorded (0 trials)"
     )

@@ -1,0 +1,496 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 5100
+>>
+stream
+0.200025 w
+0 G
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.031 0.569 0.698 rg
+44. 793.8899999999999864 Td
+(NEUROLAB AI - SCIENTIFIC LAB REPORT) Tj
+ET
+BT
+/F2 12 Tf
+13.7999999999999989 TL
+0.118 0.161 0.231 rg
+44. 773.8899999999999864 Td
+(Simple Pendulum Harmonic Motion) Tj
+ET
+0.03 0.57 0.7 RG
+0.75 w
+44. 747.8899999999999864 m
+551.2799999999999727 747.8899999999999864 l
+S
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.031 0.569 0.698 rg
+44. 733.8899999999999864 Td
+(SESSION PROVENANCE & VERIFICATION SCOPE) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 716.8899999999999864 Td
+(Student / Reporter: NeuroLab Scholar) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 702.8899999999999864 Td
+(Generated At: 2026-12-14 04:26:33 UTC) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 688.8899999999999864 Td
+(Report Origin: Locally Generated Offline PDF Report \(No Server Verification\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 674.8899999999999864 Td
+(Measurement Provenance: User-Entered Manual Trials) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 660.8899999999999864 Td
+(Calculation Method: Ideal Small-Angle Simple Pendulum Formula \(T = 2*pi*sqrt\(L/g\)\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 646.8899999999999864 Td
+(Storage & Cloud Sync: Local Browser Archive Only \(Offline - Not Cloud-Synced\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 632.8899999999999864 Td
+(Verification Status: Computed From User-Recorded Input \(Not Independently Verified\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.118 0.161 0.231 rg
+52. 618.8899999999999864 Td
+(Verification Scope: Arithmetic mean, error, and theoretical comparison were computed from user-entered/client-captured) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.118 0.161 0.231 rg
+52. 605.8899999999999864 Td
+(values. Physical instrument accuracy, local gravity, and laboratory setup were not independently verified.) Tj
+ET
+0.03 0.57 0.7 RG
+0.75 w
+44. 586.8899999999999864 m
+551.2799999999999727 586.8899999999999864 l
+S
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.031 0.569 0.698 rg
+44. 572.8899999999999864 Td
+(EXPERIMENT CONFIGURATION \(INPUT PARAMETERS\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 555.8899999999999864 Td
+(Pendulum Length \(L\): 1.00 m) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 541.8899999999999864 Td
+(Configured Gravity \(g\): 1.62 m/s^2) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 527.8899999999999864 Td
+(Initial Angle \(theta\): 15.0 deg) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 513.8899999999999864 Td
+(Object Mass \(m\): 1.00 kg) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 499.8899999999999864 Td
+(Damping Coefficient \(gamma\): 0.00 1/s) Tj
+ET
+0.03 0.57 0.7 RG
+0.75 w
+44. 479.8899999999999864 m
+551.2799999999999727 479.8899999999999864 l
+S
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.031 0.569 0.698 rg
+44. 465.8899999999999864 Td
+(THEORETICAL PREDICTIONS \(ANALYTICAL MODEL\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 448.8899999999999864 Td
+(Theoretical Period: 4.9365 s) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 434.8899999999999864 Td
+(Theoretical Frequency \(1/T\): 0.2026 Hz) Tj
+ET
+0.03 0.57 0.7 RG
+0.75 w
+44. 414.8899999999999864 m
+551.2799999999999727 414.8899999999999864 l
+S
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.031 0.569 0.698 rg
+44. 400.8899999999999864 Td
+(RECORDED TRIALS & EXPERIMENTAL STATISTICS) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 383.8899999999999864 Td
+(Measurement Provenance: User-Entered Manual Trials) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 369.8899999999999864 Td
+(Recorded Trial Count \(n\): 2) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 355.8899999999999864 Td
+(Individual Trial Values: #1: 4.800 s [Manual Entry], #2: 5.200 s [Manual Entry]) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 341.8899999999999864 Td
+(Experimental Mean: 5.0000 s) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 327.8899999999999864 Td
+(Sample Standard Deviation \(n - 1\): 0.2828 s) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 313.8899999999999864 Td
+(Standard Error \(SD / sqrt\(n\)\): 0.2000 s) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 299.8899999999999864 Td
+(Percentage Error \(|Exp - Theo| / |Theo|\): 1.29%) Tj
+ET
+0.03 0.57 0.7 RG
+0.75 w
+44. 279.8899999999999864 m
+551.2799999999999727 279.8899999999999864 l
+S
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.031 0.569 0.698 rg
+44. 265.8899999999999864 Td
+(SCIENTIFIC ANALYSIS & SUMMARY) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 248.8899999999999864 Td
+(Professor Nova: Simple Pendulum configured with length 1 m and gravity 1.62 m/s^2. Provenance: User-Entered) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 234.8899999999999864 Td
+(Manual Trials.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.118 0.161 0.231 rg
+44. 206.8899999999999864 Td
+(Galileo: Experimental mean period 5.000 s recorded across 2 trial\(s\) \(error: 1.29%\).) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.392 0.455 0.545 rg
+44. 24. Td
+(Locally generated offline PDF by NeuroLab AI \(Not verified by server\) - Page 1 of 1) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R ]
+/Count 1
+>>
+endobj
+5 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+6 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+7 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+8 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+9 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+10 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+11 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+12 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 5 0 R
+/F2 6 0 R
+/F3 7 0 R
+/F4 8 0 R
+/F5 9 0 R
+/F6 10 0 R
+/F7 11 0 R
+/F8 12 0 R
+/F9 13 0 R
+/F10 14 0 R
+/F11 15 0 R
+/F12 16 0 R
+/F13 17 0 R
+/F14 18 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+19 0 obj
+<<
+/Producer (jsPDF 4.2.1)
+/CreationDate (D:20261214095634+05'30')
+>>
+endobj
+20 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 21
+0000000000 65535 f 
+0000005304 00000 n 
+0000007121 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000005361 00000 n 
+0000005486 00000 n 
+0000005616 00000 n 
+0000005749 00000 n 
+0000005886 00000 n 
+0000006009 00000 n 
+0000006138 00000 n 
+0000006270 00000 n 
+0000006406 00000 n 
+0000006534 00000 n 
+0000006661 00000 n 
+0000006790 00000 n 
+0000006923 00000 n 
+0000007025 00000 n 
+0000007369 00000 n 
+0000007455 00000 n 
+trailer
+<<
+/Size 21
+/Root 20 0 R
+/Info 19 0 R
+/ID [ <AAC8F3135D2D6B2DA21841630D45224E> <AAC8F3135D2D6B2DA21841630D45224E> ]
+>>
+startxref
+7559
+%%EOF

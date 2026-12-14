@@ -4,6 +4,8 @@
  * Enforces strict separation between:
  * - Theoretical predictions
  * - User-recorded stopwatch trials
+ * - User-entered manual trials
+ * - Mixed user trials (stopwatch + manual entry)
  * - Webcam-derived measurements
  * - Simulated telemetry
  * - Preset or demonstration data
@@ -25,6 +27,8 @@ export { computePendulumTheoreticalPeriod };
 export type MeasurementProvenance =
   | 'theoretical_prediction'
   | 'user_stopwatch'
+  | 'user_manual'
+  | 'user_mixed'
   | 'webcam_cv'
   | 'simulated_telemetry'
   | 'preset_demo';
@@ -46,7 +50,19 @@ export const PROVENANCE_META: Record<MeasurementProvenance, ProvenanceMetadata> 
   user_stopwatch: {
     label: 'User-Recorded Stopwatch Trials',
     shortLabel: 'Stopwatch Trial',
-    description: 'Physical time-period measurements recorded directly by the user.',
+    description: 'Physical time measurements recorded directly with the built-in stopwatch.',
+    isObserved: true,
+  },
+  user_manual: {
+    label: 'User-Entered Manual Trials',
+    shortLabel: 'Manual Entry',
+    description: 'Observed measurements typed directly by the user via manual entry.',
+    isObserved: true,
+  },
+  user_mixed: {
+    label: 'User Measurements (Stopwatch & Manual Entry)',
+    shortLabel: 'Stopwatch & Manual',
+    description: 'Observed measurements combining built-in stopwatch captures and manual entries.',
     isObserved: true,
   },
   webcam_cv: {
@@ -68,6 +84,54 @@ export const PROVENANCE_META: Record<MeasurementProvenance, ProvenanceMetadata> 
     isObserved: false,
   },
 };
+
+/**
+ * Derive a single representative provenance key from recorded trials without
+ * misclassifying direct manual entries as stopwatch trials.
+ */
+export function deriveAggregateProvenance(
+  trials: ReadonlyArray<{ provenance: MeasurementProvenance }>,
+): MeasurementProvenance {
+  if (trials.length === 0) return 'theoretical_prediction';
+  if (trials.some((t) => t.provenance === 'preset_demo')) return 'preset_demo';
+  if (trials.some((t) => t.provenance === 'simulated_telemetry')) return 'simulated_telemetry';
+  if (trials.some((t) => t.provenance === 'webcam_cv')) return 'webcam_cv';
+
+  const hasManual = trials.some((t) => t.provenance === 'user_manual');
+  const hasStopwatch = trials.some((t) => t.provenance === 'user_stopwatch');
+  const hasMixed = trials.some((t) => t.provenance === 'user_mixed');
+
+  if (hasMixed || (hasManual && hasStopwatch)) return 'user_mixed';
+  if (hasManual) return 'user_manual';
+  return 'user_stopwatch';
+}
+
+/**
+ * Normalize legacy or backend source strings into canonical MeasurementProvenance keys.
+ */
+export function normalizeProvenanceKey(raw?: string | null): MeasurementProvenance {
+  switch ((raw || '').trim()) {
+    case 'user_manual':
+    case 'manual_trial':
+    case 'manual_entry':
+      return 'user_manual';
+    case 'user_mixed':
+      return 'user_mixed';
+    case 'user_stopwatch':
+    case 'stopwatch_trial':
+      return 'user_stopwatch';
+    case 'webcam_cv':
+    case 'vision_tracking':
+      return 'webcam_cv';
+    case 'preset_demo':
+      return 'preset_demo';
+    case 'simulated_telemetry':
+    case 'simulation':
+      return 'simulated_telemetry';
+    default:
+      return 'theoretical_prediction';
+  }
+}
 
 export interface RecordedTrial {
   id: string;

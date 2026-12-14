@@ -19,6 +19,8 @@ class MeasurementProvenance(str, Enum):
     """Explicit provenance taxonomy distinguishing predicted, simulated, demo, and observed data."""
     THEORETICAL_PREDICTION = "theoretical_prediction"
     USER_STOPWATCH = "user_stopwatch"
+    USER_MANUAL = "user_manual"
+    USER_MIXED = "user_mixed"
     WEBCAM_CV = "webcam_cv"
     SIMULATED_TELEMETRY = "simulated_telemetry"
     PRESET_DEMO = "preset_demo"

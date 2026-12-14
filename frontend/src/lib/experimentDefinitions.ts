@@ -138,6 +138,8 @@ export interface ExperimentDefinition {
     primaryMetricLabel: string;
     theoreticalMetricLabel: string;
     experimentalMetricLabel: string;
+    meanMetricLabel: string;
+    primaryConfigTileLabel: string;
     trialUnit: string;
     trialDecimals: number;
     trialsTitle: string;
@@ -340,6 +342,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Period T₀',
       theoreticalMetricLabel: 'Theoretical Period',
       experimentalMetricLabel: 'Experimental Period',
+      meanMetricLabel: 'Mean Period',
+      primaryConfigTileLabel: 'Configured Length',
       trialUnit: 's',
       trialDecimals: 3,
       trialsTitle: 'Recorded Period Trials',
@@ -457,6 +461,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Time to Impact t',
       theoreticalMetricLabel: 'Theoretical Time to Impact',
       experimentalMetricLabel: 'Experimental Time to Impact',
+      meanMetricLabel: 'Mean Time to Impact',
+      primaryConfigTileLabel: 'Drop Height',
       trialUnit: 's',
       trialDecimals: 3,
       trialsTitle: 'Recorded Drop-Time Trials',
@@ -586,6 +592,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Horizontal Range R',
       theoreticalMetricLabel: 'Theoretical Range',
       experimentalMetricLabel: 'Experimental Range',
+      meanMetricLabel: 'Mean Range',
+      primaryConfigTileLabel: 'Launch Speed',
       trialUnit: 'm',
       trialDecimals: 3,
       trialsTitle: 'Recorded Range Trials',
@@ -718,6 +726,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Orbital Period T',
       theoreticalMetricLabel: 'Theoretical Period',
       experimentalMetricLabel: 'Experimental Period',
+      meanMetricLabel: 'Mean Orbital Period',
+      primaryConfigTileLabel: 'Orbit Radius',
       trialUnit: 's',
       trialDecimals: 3,
       trialsTitle: 'Recorded Revolution Period Trials',
@@ -844,6 +854,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Period T₀',
       theoreticalMetricLabel: 'Theoretical Period',
       experimentalMetricLabel: 'Experimental Period',
+      meanMetricLabel: 'Mean Period',
+      primaryConfigTileLabel: 'Amplitude',
       trialUnit: 's',
       trialDecimals: 3,
       trialsTitle: 'Recorded Oscillation Period Trials',
@@ -985,6 +997,8 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
       primaryMetricLabel: 'Total Momentum P',
       theoreticalMetricLabel: 'Theoretical Total Momentum',
       experimentalMetricLabel: 'Experimental Total Momentum',
+      meanMetricLabel: 'Mean Total Momentum',
+      primaryConfigTileLabel: 'Mass A',
       trialUnit: ' kg·m/s',
       trialDecimals: 3,
       trialsTitle: 'Recorded Total Momentum Trials',

@@ -13,10 +13,40 @@
 import { pushNotification } from './notificationStore';
 
 export interface AnnaStreamChunkObject {
-  delta?: string;
-  content?: string;
+  delta?: string | { text?: string };
+  content?: string | Array<{ text?: string; content?: string }>;
   text?: string;
+  output_text?: string;
+  response?: string;
+  message?: { content?: string | Array<{ text?: string }> };
   [key: string]: unknown;
+}
+
+function extractTextFromAnnaPayload(payload: unknown): string {
+  if (typeof payload === 'string') return payload;
+  if (!payload || typeof payload !== 'object') return '';
+
+  const obj = payload as AnnaStreamChunkObject;
+  if (typeof obj.delta === 'string') return obj.delta;
+  if (obj.delta && typeof obj.delta === 'object' && typeof obj.delta.text === 'string') {
+    return obj.delta.text;
+  }
+  if (typeof obj.content === 'string') return obj.content;
+  if (Array.isArray(obj.content)) {
+    return obj.content
+      .map((part) => (typeof part === 'string' ? part : part?.text || part?.content || ''))
+      .join('');
+  }
+  if (typeof obj.text === 'string') return obj.text;
+  if (typeof obj.output_text === 'string') return obj.output_text;
+  if (typeof obj.response === 'string') return obj.response;
+  if (obj.message && typeof obj.message === 'object') {
+    if (typeof obj.message.content === 'string') return obj.message.content;
+    if (Array.isArray(obj.message.content)) {
+      return obj.message.content.map((part) => part?.text || '').join('');
+    }
+  }
+  return '';
 }
 
 export type AnnaStreamChunk = string | AnnaStreamChunkObject;
@@ -180,9 +210,7 @@ export async function runAnnaTurn(
   // Handle AsyncIterable stream chunks
   if (isAsyncIterable(runResult)) {
     for await (const chunk of runResult) {
-      const text = typeof chunk === 'string'
-        ? chunk
-        : (chunk.delta || chunk.content || chunk.text || '');
+      const text = extractTextFromAnnaPayload(chunk);
       if (text) {
         fullResponse += text;
         onToken(text);
@@ -201,12 +229,15 @@ export async function runAnnaTurn(
       }
     }
   } else if (runResult) {
-    const obj = typeof runResult === 'object' ? (runResult as AnnaStreamChunkObject) : null;
-    const text = typeof runResult === 'string'
-      ? runResult
-      : (obj?.content || obj?.text || JSON.stringify(runResult));
-    fullResponse = text;
-    onToken(text);
+    const text = extractTextFromAnnaPayload(runResult);
+    if (text) {
+      fullResponse = text;
+      onToken(text);
+    }
+  }
+
+  if (!fullResponse.trim()) {
+    throw new Error('Anna host agent returned an empty response');
   }
 
   return fullResponse;

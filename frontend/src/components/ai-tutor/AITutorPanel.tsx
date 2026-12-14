@@ -7,6 +7,7 @@ import MathMarkdown from './MathMarkdown';
 import { getApiBaseUrl, getAuthHeaders } from '../../lib/api';
 import { pushNotification } from '../../lib/notificationStore';
 import { isAnnaAgentAvailable, getOrCreateAnnaSession, runAnnaTurn } from '../../lib/annaAgentService';
+import { buildLocalTutorChatReply } from '../../lib/offlinePhysicsTutor';
 
 interface SpeechRecognitionResultItem {
   transcript: string;
@@ -369,7 +370,9 @@ export default function AITutorPanel() {
                 updateMessage(activeChatId, aiMessageId, fullText);
               }
             );
-            return;
+            if (fullText.trim()) {
+              return;
+            }
           }
         } catch (annaErr) {
           console.warn('[AnnaAgent] Host agent turn failed; falling back to backend stream:', annaErr);
@@ -432,18 +435,40 @@ export default function AITutorPanel() {
         }
       }
 
+      if (!fullText.trim()) {
+        throw new Error('Backend tutor returned empty stream');
+      }
+
     } catch (error: unknown) {
       const err = error as { name?: string; message?: string };
       if (err?.name === 'AbortError') {
         console.log('Stream aborted');
       } else {
-        console.error('Tutor chat API connection failed:', error);
-        addMessage(activeChatId, {
-          id: Date.now() + 2,
-          text: "I'm temporarily unable to reach the AI backend (the server may be spinning up from standby). Please retry your question in a moment!",
-          sender: 'ai',
-          timestamp: new Date().toISOString(),
-        });
+        console.warn('Tutor chat remote backends unavailable; using offline physics tutor:', error);
+        let expState = null;
+        try {
+          const stored = localStorage.getItem('neurolab_experiment_state');
+          if (stored) expState = JSON.parse(stored);
+        } catch {
+          /* ignore */
+        }
+        const fallbackReply = buildLocalTutorChatReply(userPrompt, expState, selectedMode);
+        if (targetAiMessageId) {
+          updateMessage(activeChatId, targetAiMessageId, fallbackReply);
+        } else {
+          const latestMsgs = useChatStore.getState().chats.find((c) => c.id === activeChatId)?.messages || [];
+          const lastAi = [...latestMsgs].reverse().find((m) => m.sender === 'ai' && !m.text.trim());
+          if (lastAi) {
+            updateMessage(activeChatId, lastAi.id, fallbackReply);
+          } else {
+            addMessage(activeChatId, {
+              id: Date.now() + 2,
+              text: fallbackReply,
+              sender: 'ai',
+              timestamp: new Date().toISOString(),
+            });
+          }
+        }
       }
     } finally {
       setIsTyping(false);

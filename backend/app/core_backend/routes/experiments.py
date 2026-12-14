@@ -134,6 +134,8 @@ def process_experiment_measurements(exp_id: str, payload: ExperimentMeasureReque
         if payload.provenance and res.error_analysis.sample_size > 0:
             allowed_provenance = {
                 "user_stopwatch",
+                "user_manual",
+                "user_mixed",
                 "webcam_cv",
                 "preset_demo",
                 "simulated_telemetry",

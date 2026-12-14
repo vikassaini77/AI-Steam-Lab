@@ -2,7 +2,21 @@
 
 All notable changes to **NeuroLab AI** (`neurolab-ai`, Anna App ID `744`) are documented in this file.
 
-## [0.1.9] - Unreleased (Pending Backend Deploy & Anna Review Submission)
+## [0.1.10] - 2026-12-14
+
+### Fixed (Anna App Store v0.1.9 Review Follow-Up)
+- **Manual Entry vs. Stopwatch Provenance**:
+  - Added distinct `'user_manual'` (`User-Entered Manual Trials` / `Manual Entry`) and `'user_mixed'` provenance keys across frontend (`scientificAnalysis.ts`, `ExperimentWorkspace.tsx`, `reportSnapshot.ts`, `LabHistory.tsx`) and backend (`base.py`, `routes/experiments.py`, `report_generator.py`).
+  - Direct numeric entries submitted via **Add Trial** are now labeled `Manual Entry` / `User-Entered Manual Trials`, never `Stopwatch Trial` or `User-Recorded Stopwatch Trials`.
+- **History & Archive Metric Labels (`LabHistory.tsx`, `ExperimentWorkspace.tsx`, `experimentDefinitions.ts`)**:
+  - Stopped storing experimental mean period inside `velocity_peak`. History now displays experiment-specific labels (`Mean Period` `5.000 s` for Pendulum, `Configured Length`, `Recorded Trials`, `Samples: 2 Trial(s)`) and preserves `User Manual Entry` provenance badges.
+- **Offline Real PDF Generation & Explicit HTML Export (`reportSnapshot.ts`)**:
+  - Added client-side vector PDF generation (`buildOfflinePdfReport` via `jsPDF`) so **Export Report PDF** and **Download Lab PDF** always deliver genuine `.pdf` binaries (`%PDF-`) even offline or when the backend report endpoint is unreachable.
+  - Added explicit separate **Export HTML** / **HTML** buttons when users explicitly request standalone offline HTML.
+- **AI Tutor Offline & Host-Runtime Resilience (`annaAgentService.ts`, `AITutorPanel.tsx`, `offlinePhysicsTutor.ts`)**:
+  - Guarded against empty `window.anna.agent` responses and added deterministic KaTeX-rendered offline physics explanations for both Experiment Workspace Tab 5 and the standalone AI Tutor chat when remote AI services are unreachable.
+
+## [0.1.9] - 2026-12-02 (`ce2f2c2`)
 
 ### Fixed
 - **NL-001 (Scientific Data Integrity)**:

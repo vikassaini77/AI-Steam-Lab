@@ -50,10 +50,12 @@ import {
 } from '../../lib/reportSnapshot';
 import {
   computeExperimentalStatistics,
+  deriveAggregateProvenance,
   formatMetricValue,
   MeasurementProvenance,
   PROVENANCE_META,
 } from '../../lib/scientificAnalysis';
+import { buildLocalExperimentExplanation } from '../../lib/offlinePhysicsTutor';
 import {
   ExperimentResult,
   useExperimentSessionStore,
@@ -310,7 +312,7 @@ export default function ExperimentWorkspace() {
 
   const handleAddManualInputTrial = () => {
     abortPendingAnalysisRequests();
-    const ok = addTrial(manualTrialInput, 'user_stopwatch');
+    const ok = addTrial(manualTrialInput, 'user_manual');
     if (ok) {
       setManualTrialInput('');
     }
@@ -352,14 +354,7 @@ export default function ExperimentWorkspace() {
     ]);
   };
 
-  const activeProvenance: MeasurementProvenance =
-    trials.length === 0
-      ? 'theoretical_prediction'
-      : trials.some((t) => t.provenance === 'preset_demo')
-        ? 'preset_demo'
-        : trials.some((t) => t.provenance === 'webcam_cv')
-          ? 'webcam_cv'
-          : 'user_stopwatch';
+  const activeProvenance: MeasurementProvenance = deriveAggregateProvenance(trials);
 
   const handleComputeResults = async () => {
     const storeSnapshot = useExperimentSessionStore.getState();
@@ -371,13 +366,7 @@ export default function ExperimentWorkspace() {
     const controller = new AbortController();
     measureAbortRef.current = controller;
 
-    const provenanceForRequest: MeasurementProvenance = currentTrials.some(
-      (t) => t.provenance === 'preset_demo'
-    )
-      ? 'preset_demo'
-      : measurementMode === 'cv_derived'
-        ? 'webcam_cv'
-        : 'user_stopwatch';
+    const provenanceForRequest: MeasurementProvenance = deriveAggregateProvenance(currentTrials);
 
     try {
       setMeasuring(true);
@@ -508,12 +497,40 @@ export default function ExperimentWorkspace() {
           setActiveTab('tutor');
         }
       } else {
-        setExplaining(false);
+        const offlineExplanation = buildLocalExperimentExplanation({
+          expId: canonicalExpId,
+          config: storeSnapshot.config,
+          trials: storeSnapshot.trials,
+          theoreticalPrimary: theoreticalPrimaryValue,
+          experimentResult: currentResult,
+          studentQuestion: tutorQuestion || undefined,
+        });
+        const committed = setTutorExplanation(offlineExplanation, expectedAnalysisRevision);
+        if (committed) {
+          setActiveTab('tutor');
+          pushNotification('Generated local AI Tutor explanation (server offline fallback).', 'info');
+        } else {
+          setExplaining(false);
+        }
       }
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        setExplaining(false);
-        pushNotification('Failed to generate AI tutor explanation', 'info');
+      if ((err as Error)?.name !== 'AbortError' && !controller.signal.aborted) {
+        const offlineExplanation = buildLocalExperimentExplanation({
+          expId: canonicalExpId,
+          config: storeSnapshot.config,
+          trials: storeSnapshot.trials,
+          theoreticalPrimary: theoreticalPrimaryValue,
+          experimentResult: currentResult,
+          studentQuestion: tutorQuestion || undefined,
+        });
+        const committed = setTutorExplanation(offlineExplanation, expectedAnalysisRevision);
+        if (committed) {
+          setActiveTab('tutor');
+          pushNotification('Generated local AI Tutor explanation (offline mode).', 'info');
+        } else {
+          setExplaining(false);
+          pushNotification('Failed to generate AI tutor explanation', 'info');
+        }
       }
     } finally {
       if (explainAbortRef.current === controller) {
@@ -659,10 +676,16 @@ export default function ExperimentWorkspace() {
           target_color: hasValidResult ? `${sampleCount} Trial(s)` : '0 Trials',
           accuracy: pctErr !== null ? `${Math.max(0, 100 - pctErr).toFixed(1)}%` : 'N/A',
           fps: 'N/A',
-          velocity_peak: expVal !== null ? `${expVal.toFixed(expDef.measurement.trialDecimals)}${expDef.measurement.trialUnit}` : 'N/A',
+          primary_metric_label: expDef.measurement.meanMetricLabel,
+          primary_metric_value: expVal !== null ? `${expVal.toFixed(expDef.measurement.trialDecimals)} ${expDef.measurement.trialUnit}`.trim() : 'N/A',
+          theoretical_metric_label: expDef.measurement.theoreticalMetricLabel,
+          theoretical_value: Number.isFinite(theoreticalPrimaryValue)
+            ? `${theoreticalPrimaryValue.toFixed(expDef.measurement.trialDecimals)} ${expDef.measurement.trialUnit}`.trim()
+            : 'N/A',
+          primary_config_label: expDef.measurement.primaryConfigTileLabel,
           displacement_max: saveNotes.primaryDisplacementLabel,
           gravity_configured: saveNotes.gravityLabel,
-          sync_percentage: hasValidResult ? `${sampleCount} sample(s)` : 'Theoretical Only',
+          sync_percentage: hasValidResult ? `${sampleCount} trial(s)` : '0 trials (Theory)',
           roundtable: saveNotes.roundtable,
         },
       });
@@ -676,7 +699,7 @@ export default function ExperimentWorkspace() {
     }
   };
 
-  const handleExportReport = async () => {
+  const handleExportReport = async (requestedFormat: 'pdf' | 'html' = 'pdf') => {
     try {
       setExportingReport(true);
       const storeState = useExperimentSessionStore.getState();
@@ -690,11 +713,11 @@ export default function ExperimentWorkspace() {
         experimentResult: storeState.experimentResult,
         storageSyncStatus: lastSyncStatus,
       });
-      const result = await triggerReportDownload(snapshot, apiBase, headers);
+      const result = await triggerReportDownload(snapshot, apiBase, headers, requestedFormat);
       if (result.mode === 'server_pdf') {
         pushNotification(`Server-generated PDF report downloaded (${result.filename})`, 'badge');
-      } else if (result.mode === 'server_html') {
-        pushNotification(`Server-generated HTML report downloaded (${result.filename})`, 'info');
+      } else if (result.mode === 'local_pdf') {
+        pushNotification(`Locally generated PDF report downloaded (${result.filename})`, 'badge');
       } else {
         pushNotification(`Offline local HTML report exported (${result.filename})`, 'info');
       }
@@ -740,12 +763,22 @@ export default function ExperimentWorkspace() {
           </button>
           <button
             type="button"
-            onClick={handleExportReport}
+            onClick={() => handleExportReport('pdf')}
             disabled={exportingReport}
             className="px-4 py-2.5 bg-white/5 border border-white/10 hover:border-cyan-500/40 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 text-cyan-400" />
             {exportingReport ? 'Exporting...' : 'Export Report PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportReport('html')}
+            disabled={exportingReport}
+            className="px-3.5 py-2.5 bg-white/5 border border-white/10 hover:border-cyan-500/40 text-xs font-semibold text-gray-300 rounded-xl transition-all flex items-center gap-1.5"
+            title="Download standalone HTML report for offline viewing"
+          >
+            <Download className="w-3.5 h-3.5 text-gray-400" />
+            Export HTML
           </button>
           <button
             onClick={handleSaveExperiment}

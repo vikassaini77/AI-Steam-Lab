@@ -22,7 +22,12 @@ import {
   StorageSyncStatus,
   triggerReportDownload,
 } from '../../lib/reportSnapshot';
-import { PROVENANCE_META, MeasurementProvenance } from '../../lib/scientificAnalysis';
+import {
+  normalizeProvenanceKey,
+  PROVENANCE_META,
+  MeasurementProvenance,
+} from '../../lib/scientificAnalysis';
+import { getExperimentDefinition } from '../../lib/experimentDefinitions';
 
 interface Experiment {
   id: string;
@@ -40,6 +45,11 @@ interface Experiment {
     target_color?: string;
     accuracy?: string;
     fps?: string;
+    primary_metric_label?: string;
+    primary_metric_value?: string;
+    theoretical_metric_label?: string;
+    theoretical_value?: string;
+    primary_config_label?: string;
     velocity_peak?: string;
     displacement_max?: string;
     gravity_configured?: string;
@@ -77,15 +87,24 @@ const getSyncBadgeMeta = (sync?: StorageSyncStatus) => {
 };
 
 const getProvenanceBadgeMeta = (rawSource?: string) => {
-  switch (rawSource) {
-    case 'stopwatch_trial':
-    case 'manual_trial':
+  const normalized = normalizeProvenanceKey(rawSource);
+  switch (normalized) {
+    case 'user_manual':
+      return {
+        label: 'User Manual Entry',
+        classes: 'text-sky-300 bg-sky-500/10 border-sky-500/20',
+      };
+    case 'user_mixed':
+      return {
+        label: 'Manual & Stopwatch',
+        classes: 'text-teal-300 bg-teal-500/10 border-teal-500/20',
+      };
+    case 'user_stopwatch':
       return {
         label: 'User Stopwatch Trial',
         classes: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
       };
     case 'webcam_cv':
-    case 'vision_tracking':
       return {
         label: 'Webcam CV',
         classes: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/20',
@@ -96,18 +115,91 @@ const getProvenanceBadgeMeta = (rawSource?: string) => {
         classes: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
       };
     case 'simulated_telemetry':
-    case 'simulation':
       return {
         label: 'Simulated Telemetry',
         classes: 'text-violet-300 bg-violet-500/10 border-violet-500/20',
       };
+    case 'theoretical_prediction':
     default:
       return {
-        label: 'Recorded Session',
+        label: rawSource ? 'Theoretical Only' : 'Recorded Session',
         classes: 'text-slate-300 bg-white/5 border-white/10',
       };
   }
 };
+
+function resolveHistoryTileMetrics(exp: Experiment) {
+  const def = getExperimentDefinition(exp.experimentType || 'pendulum');
+  const m = exp.metrics || {};
+  const snap = exp.reportSnapshot;
+
+  let primaryLabel = m.primary_metric_label || def.measurement.meanMetricLabel;
+  let primaryValue = 'N/A';
+
+  if (m.primary_metric_value && m.primary_metric_value !== 'N/A') {
+    primaryValue = m.primary_metric_value;
+  } else if (snap && snap.experimental_statistics.experimental_mean !== null) {
+    primaryLabel = def.measurement.meanMetricLabel;
+    primaryValue = `${snap.experimental_statistics.experimental_mean.toFixed(def.measurement.trialDecimals)} ${snap.trial_unit}`.trim();
+  } else if (m.velocity_peak && m.velocity_peak !== 'N/A') {
+    if (/m\/s/i.test(m.velocity_peak)) {
+      primaryLabel = 'Peak Velocity';
+      primaryValue = m.velocity_peak;
+    } else {
+      primaryLabel = def.measurement.meanMetricLabel;
+      primaryValue = m.velocity_peak;
+    }
+  }
+
+  const configLabel = m.primary_config_label || def.measurement.primaryConfigTileLabel;
+  const configValue =
+    m.displacement_max && m.displacement_max !== 'N/A'
+      ? m.displacement_max
+      : snap
+        ? String(Object.values(snap.configuration || {})[0] ?? 'N/A')
+        : 'N/A';
+
+  const gravityValue =
+    m.gravity_configured && m.gravity_configured !== 'N/A'
+      ? m.gravity_configured
+      : m.gravity_verified && m.gravity_verified !== 'N/A'
+        ? m.gravity_verified
+        : String(snap?.configuration?.['Configured Gravity (g)'] ?? 'N/A');
+
+  const trialsValue = snap
+    ? `${snap.experimental_statistics.sample_size} trial(s)`
+    : m.sync_percentage || 'N/A';
+
+  const theoLabel = m.theoretical_metric_label || def.measurement.theoreticalMetricLabel;
+  const theoValue =
+    m.theoretical_value && m.theoretical_value !== 'N/A'
+      ? m.theoretical_value
+      : snap?.theoretical_predictions
+        ? String(snap.theoretical_predictions[def.measurement.theoreticalMetricLabel] ?? 'N/A')
+        : 'N/A';
+
+  const peVal =
+    m.pe_max && m.pe_max !== 'N/A'
+      ? m.pe_max
+      : String(snap?.theoretical_predictions?.['Initial Potential Energy PE_0 = mgh'] ?? 'N/A');
+  const keVal =
+    m.ke_max && m.ke_max !== 'N/A'
+      ? m.ke_max
+      : String(snap?.theoretical_predictions?.['Impact Kinetic Energy KE = 0.5*m*v^2'] ?? 'N/A');
+
+  return {
+    primaryLabel,
+    primaryValue,
+    configLabel,
+    configValue,
+    gravityValue,
+    trialsValue,
+    theoLabel,
+    theoValue,
+    peVal,
+    keVal,
+  };
+}
 
 export default function LabHistory() {
   const navigate = useNavigate();
@@ -156,6 +248,11 @@ export default function LabHistory() {
                     target_color: item.metrics?.target_color || 'N/A',
                     accuracy: item.metrics?.accuracy || 'N/A',
                     fps: item.metrics?.fps || 'N/A',
+                    primary_metric_label: item.metrics?.primary_metric_label,
+                    primary_metric_value: item.metrics?.primary_metric_value,
+                    theoretical_metric_label: item.metrics?.theoretical_metric_label,
+                    theoretical_value: item.metrics?.theoretical_value,
+                    primary_config_label: item.metrics?.primary_config_label,
                     velocity_peak: item.metrics?.velocity_peak || 'N/A',
                     displacement_max: item.metrics?.displacement_max || 'N/A',
                     gravity_configured: item.metrics?.gravity_configured || item.metrics?.gravity_verified || 'N/A',
@@ -201,6 +298,11 @@ export default function LabHistory() {
           target_color?: string;
           final_velocity?: number | string;
           velocity_peak?: number | string;
+          experimental_value?: number | string;
+          theoretical_value?: number | string;
+          sample_size?: number;
+          recorded_trials?: number[];
+          provenance?: string;
           potential_energy?: number | string;
           kinetic_energy?: number | string;
           accuracy?: string;
@@ -236,12 +338,27 @@ export default function LabHistory() {
               ? new Date(item.timestamp * 1000).toISOString().split('T')[0]
               : new Date().toISOString().split('T')[0];
 
+            const canonicalExpId = (item.experiment_type || item.type || 'pendulum').toLowerCase().trim();
+            const expDef = getExperimentDefinition(canonicalExpId);
+            const expNum = item.metrics?.experimental_value !== null && item.metrics?.experimental_value !== undefined
+              ? Number(item.metrics.experimental_value)
+              : null;
+            const theoNum = item.metrics?.theoretical_value !== null && item.metrics?.theoretical_value !== undefined
+              ? Number(item.metrics.theoretical_value)
+              : null;
+            const realVel =
+              item.metrics?.final_velocity !== undefined
+                ? `${Number(item.metrics.final_velocity).toFixed(2)} m/s`
+                : item.metrics?.velocity_peak !== undefined && !Number.isNaN(Number(item.metrics.velocity_peak))
+                  ? `${Number(item.metrics.velocity_peak).toFixed(2)} m/s`
+                  : 'N/A';
+
             return {
               id: item.id || `exp_${Math.random().toString(36).substr(2, 9)}`,
               name: item.name || typeName,
               date: dateStr,
-              experimentType: (item.experiment_type || item.type || 'pendulum').toLowerCase().trim(),
-              dataSource: item.data_source || item.metrics?.data_source || item.provenance?.source,
+              experimentType: canonicalExpId,
+              dataSource: item.data_source || item.metrics?.data_source || item.metrics?.provenance || item.provenance?.source,
               storageSyncStatus: {
                 storage_location: 'cloud_database',
                 sync_state: 'cloud_synced',
@@ -251,15 +368,27 @@ export default function LabHistory() {
               metrics: {
                 subject: 'Physics',
                 tier: item.provenance?.computation_version || 'Analytical Model',
-                data_source: item.data_source || item.metrics?.data_source || item.provenance?.source,
+                data_source: item.data_source || item.metrics?.data_source || item.metrics?.provenance || item.provenance?.source,
                 tracking_method: item.provenance?.model?.name || item.model_name || item.metrics?.tracking_method || 'Not Specified',
                 target_color: item.calibration?.target_color || item.metrics?.target_color || 'N/A',
                 accuracy: item.metrics?.r_squared !== undefined ? `${(item.metrics.r_squared * 100).toFixed(1)}%` : (item.metrics?.accuracy || 'N/A'),
                 fps: item.provenance?.fps ? `${item.provenance.fps} FPS` : (item.metrics?.fps || 'N/A'),
-                velocity_peak: item.metrics?.final_velocity !== undefined ? `${Number(item.metrics.final_velocity).toFixed(2)} m/s` : (item.metrics?.velocity_peak !== undefined ? `${Number(item.metrics.velocity_peak).toFixed(2)} m/s` : 'N/A'),
+                primary_metric_label: expDef.measurement.meanMetricLabel,
+                primary_metric_value: expNum !== null && Number.isFinite(expNum)
+                  ? `${expNum.toFixed(expDef.measurement.trialDecimals)} ${expDef.measurement.trialUnit}`.trim()
+                  : undefined,
+                theoretical_metric_label: expDef.measurement.theoreticalMetricLabel,
+                theoretical_value: theoNum !== null && Number.isFinite(theoNum)
+                  ? `${theoNum.toFixed(expDef.measurement.trialDecimals)} ${expDef.measurement.trialUnit}`.trim()
+                  : undefined,
+                primary_config_label: expDef.measurement.primaryConfigTileLabel,
+                velocity_peak: realVel,
                 displacement_max: item.input_data?.height !== undefined ? `${item.input_data.height} m` : (item.input_data?.length !== undefined ? `${item.input_data.length} m` : 'N/A'),
                 gravity_configured: item.input_data?.gravity !== undefined ? `${item.input_data.gravity} m/s²` : (item.metrics?.gravity_configured || item.metrics?.gravity_verified || 'N/A'),
-                sync_percentage: item.metrics?.sync_percentage || 'N/A',
+                sync_percentage:
+                  item.metrics?.sample_size !== undefined
+                    ? `${item.metrics.sample_size} trial(s)`
+                    : (item.metrics?.sync_percentage || 'N/A'),
                 pe_max: item.metrics?.potential_energy !== undefined ? `${Number(item.metrics.potential_energy).toFixed(2)} J` : (item.metrics?.pe_max || 'N/A'),
                 ke_max: item.metrics?.kinetic_energy !== undefined ? `${Number(item.metrics.kinetic_energy).toFixed(2)} J` : (item.metrics?.ke_max || 'N/A'),
                 roundtable: item.roundtable || (item.provenance?.reproduction_formula ? `**Authoritative Kinematics (Theoretical Model)**: Server analytical calculation recorded using formula: ${item.provenance.reproduction_formula}. Not an independent physical instrument verification.` : undefined),
@@ -308,11 +437,17 @@ export default function LabHistory() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleDownloadPDF = async (exp: Experiment) => {
-    pushNotification("⚡ Compiling scientific PDF report...", "xp");
+  const handleDownloadReport = async (exp: Experiment, requestedFormat: 'pdf' | 'html' = 'pdf') => {
+    pushNotification(
+      requestedFormat === 'pdf'
+        ? '⚡ Compiling scientific PDF report...'
+        : '📄 Generating offline HTML report...',
+      'xp',
+    );
     const expMetrics = exp.metrics || {};
+    const tiles = resolveHistoryTileMetrics(exp);
     const headers = await getAuthHeaders().catch(() => ({} as Record<string, string>));
-    const provKey = (exp.dataSource || expMetrics.data_source || 'theoretical_prediction') as MeasurementProvenance;
+    const provKey: MeasurementProvenance = normalizeProvenanceKey(exp.dataSource || expMetrics.data_source);
     const provMeta = PROVENANCE_META[provKey] || PROVENANCE_META.theoretical_prediction;
     const snapshot: ExperimentReportSnapshot = exp.reportSnapshot
       ? {
@@ -325,17 +460,17 @@ export default function LabHistory() {
           experiment_title: exp.name || 'Physics Experiment',
           student_name: 'NeuroLab Scholar',
           configuration: {
-            'Configured Displacement / Length': expMetrics.displacement_max || 'N/A',
-            'Configured Gravity': expMetrics.gravity_configured || expMetrics.gravity_verified || 'N/A',
+            [tiles.configLabel]: tiles.configValue,
+            'Configured Gravity': tiles.gravityValue,
           },
           measurement_provenance: provKey,
           measurement_source_label: provMeta.label,
           recorded_trials: [],
-          trial_unit: 's',
+          trial_unit: getExperimentDefinition(exp.experimentType || 'pendulum').measurement.trialUnit.trim() || 's',
           theoretical_predictions: {
-            'Peak Velocity': expMetrics.velocity_peak || 'N/A',
-            'Max PE': expMetrics.pe_max || 'N/A',
-            'Max KE': expMetrics.ke_max || 'N/A',
+            [tiles.theoLabel]: tiles.theoValue,
+            ...(tiles.peVal !== 'N/A' ? { 'Max PE': tiles.peVal } : {}),
+            ...(tiles.keVal !== 'N/A' ? { 'Max KE': tiles.keVal } : {}),
           },
           experimental_statistics: {
             sample_size: 0,
@@ -348,7 +483,7 @@ export default function LabHistory() {
             provKey === 'preset_demo' || provKey === 'simulated_telemetry'
               ? {
                   Tracking: expMetrics.tracking_method || 'Simulated',
-                  Sync: expMetrics.sync_percentage || 'N/A',
+                  Trials: tiles.trialsValue,
                 }
               : null,
           generated_at: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
@@ -370,13 +505,13 @@ export default function LabHistory() {
           summary: expMetrics.roundtable?.replace(/\*\*/g, '') || 'Archived experiment snapshot.',
         };
 
-    const result = await triggerReportDownload(snapshot, apiHost, headers);
+    const result = await triggerReportDownload(snapshot, apiHost, headers, requestedFormat);
     if (result.mode === 'server_pdf') {
-      pushNotification("Lab Report PDF downloaded successfully! 📄", "badge");
-    } else if (result.mode === 'server_html') {
-      pushNotification("Server HTML Lab Report downloaded! 📄", "info");
+      pushNotification(`Lab Report PDF downloaded successfully! (${result.filename})`, 'badge');
+    } else if (result.mode === 'local_pdf') {
+      pushNotification(`Offline Lab Report PDF downloaded (${result.filename}).`, 'badge');
     } else {
-      pushNotification("Offline Local HTML Report downloaded (not verified by server). 📄", "info");
+      pushNotification(`Offline HTML Report downloaded (${result.filename}).`, 'info');
     }
   };
 
@@ -628,8 +763,12 @@ export default function LabHistory() {
                         </div>
                         <div className="flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: dotBg }} />
-                          <span>Target:</span>
-                          <span className="text-white font-bold">{targetColor === 'N/A' ? 'N/A' : `${targetColor} bob`}</span>
+                          <span>{/trial|sample/i.test(targetColor) ? 'Samples:' : 'Target:'}</span>
+                          <span className="text-white font-bold">
+                            {targetColor === 'N/A' || /trial|sample/i.test(targetColor)
+                              ? targetColor
+                              : `${targetColor} bob`}
+                          </span>
                         </div>
                         <div className="flex items-center gap-1.5 col-span-2">
                           <Activity className="w-3 h-3 text-emerald-400" />
@@ -641,38 +780,59 @@ export default function LabHistory() {
                     </div>
                   </div>
 
-                  {/* Middle Block: Telemetry Gauges Grid */}
-                  <div className="lg:col-span-5 grid grid-cols-3 gap-3">
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Peak Velocity</span>
-                      <h4 className="text-base font-black text-white">{expMetrics.velocity_peak || 'N/A'}</h4>
-                    </div>
+                  {/* Middle Block: Experiment-Specific Metrics Grid */}
+                  {(() => {
+                    const tiles = resolveHistoryTileMetrics(exp);
+                    return (
+                      <div className="lg:col-span-5 grid grid-cols-3 gap-3">
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            {tiles.primaryLabel}
+                          </span>
+                          <h4 className="text-base font-black text-white">{tiles.primaryValue}</h4>
+                        </div>
 
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Max Amplitude</span>
-                      <h4 className="text-base font-black text-white">{expMetrics.displacement_max || 'N/A'}</h4>
-                    </div>
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            {tiles.configLabel}
+                          </span>
+                          <h4 className="text-base font-black text-white">{tiles.configValue}</h4>
+                        </div>
 
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Configured Gravity</span>
-                      <h4 className="text-base font-black text-emerald-400">{expMetrics.gravity_configured || expMetrics.gravity_verified || 'N/A'}</h4>
-                    </div>
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            Configured Gravity
+                          </span>
+                          <h4 className="text-base font-black text-emerald-400">{tiles.gravityValue}</h4>
+                        </div>
 
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Simulation Sync</span>
-                      <h4 className="text-base font-black text-purple-400">{expMetrics.sync_percentage || 'N/A'}</h4>
-                    </div>
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            Recorded Trials
+                          </span>
+                          <h4 className="text-base font-black text-purple-400">{tiles.trialsValue}</h4>
+                        </div>
 
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Max PE</span>
-                      <h4 className="text-base font-black text-cyan-400">{expMetrics.pe_max || 'N/A'}</h4>
-                    </div>
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            {tiles.peVal !== 'N/A' ? 'Max PE' : tiles.theoLabel}
+                          </span>
+                          <h4 className="text-base font-black text-cyan-400">
+                            {tiles.peVal !== 'N/A' ? tiles.peVal : tiles.theoValue}
+                          </h4>
+                        </div>
 
-                    <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
-                      <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">Max KE</span>
-                      <h4 className="text-base font-black text-purple-400">{expMetrics.ke_max || 'N/A'}</h4>
-                    </div>
-                  </div>
+                        <div className="p-3.5 bg-black/25 border border-white/5 rounded-2xl text-center space-y-1">
+                          <span className="text-[8px] text-gray-500 font-extrabold uppercase tracking-widest block">
+                            {tiles.keVal !== 'N/A' ? 'Max KE' : 'Accuracy'}
+                          </span>
+                          <h4 className="text-base font-black text-purple-400">
+                            {tiles.keVal !== 'N/A' ? tiles.keVal : accuracy}
+                          </h4>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Right Block: Action Buttons & Expand Toggle */}
                   <div className="lg:col-span-3 flex flex-col justify-center gap-2">
@@ -684,13 +844,24 @@ export default function LabHistory() {
                       Open in Workspace
                     </button>
 
-                    <button
-                      onClick={() => handleDownloadPDF(exp)}
-                      className="w-full py-2 bg-white/5 border border-white/10 hover:border-cyan-500/40 hover:bg-cyan-500/5 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Download className="w-4 h-4 text-cyan-400" />
-                      Download Lab PDF
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadReport(exp, 'pdf')}
+                        className="flex-1 py-2 bg-white/5 border border-white/10 hover:border-cyan-500/40 hover:bg-cyan-500/5 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <Download className="w-4 h-4 text-cyan-400" />
+                        Download Lab PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadReport(exp, 'html')}
+                        className="px-3 py-2 bg-white/5 border border-white/10 hover:border-cyan-500/40 text-gray-300 text-xs font-semibold rounded-xl transition-all"
+                        title="Download standalone offline HTML report"
+                      >
+                        HTML
+                      </button>
+                    </div>
 
                     <div className="flex gap-2">
                       <button
