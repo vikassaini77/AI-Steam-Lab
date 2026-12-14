@@ -37,6 +37,7 @@ import {
 } from 'recharts';
 import { getApiBaseUrl, getAuthHeaders } from '../../lib/api';
 import {
+  getDefaultExperimentMetadata,
   getExperimentDefinition,
   GRAVITY_PRESETS,
   NumericConfigKey,
@@ -125,8 +126,10 @@ export default function ExperimentWorkspace() {
   const { gravity } = config;
 
   const [activeTab, setActiveTab] = useState<'guide' | 'setup' | 'measure' | 'results' | 'tutor'>('guide');
-  const [metadata, setMetadata] = useState<ExperimentMetadata | null>(null);
-  const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
+  const [metadata, setMetadata] = useState<ExperimentMetadata | null>(() =>
+    getDefaultExperimentMetadata(expId),
+  );
+  const [loadingMeta, setLoadingMeta] = useState<boolean>(false);
   const [manualTrialInput, setManualTrialInput] = useState<string>('');
   const [editingTrialId, setEditingTrialId] = useState<string | null>(null);
   const [editingTrialValue, setEditingTrialValue] = useState<string>('');
@@ -199,9 +202,11 @@ export default function ExperimentWorkspace() {
     return () => cancelAnimationFrame(animId);
   }, [simPlaying, simSpeed, expDef.terminatesAtEnd, simDuration]);
 
-  // Fetch Experiment Metadata
+  // Fetch Experiment Metadata in background (non-blocking, bounded 3.5s timeout)
   useEffect(() => {
+    setMetadata(getDefaultExperimentMetadata(expDef.id));
     const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3500);
     const fetchMetadata = async () => {
       try {
         setLoadingMeta(true);
@@ -210,26 +215,33 @@ export default function ExperimentWorkspace() {
         });
         if (res.ok && !controller.signal.aborted) {
           const data = await res.json();
-          setMetadata(data.metadata);
+          if (data?.metadata) {
+            setMetadata(data.metadata);
+          }
         }
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
-          console.warn('Failed to load experiment metadata:', err);
+          console.warn('Using local curriculum metadata (remote metadata unavailable):', err);
         }
       } finally {
+        window.clearTimeout(timeoutId);
         if (!controller.signal.aborted) setLoadingMeta(false);
       }
     };
     fetchMetadata();
-    return () => controller.abort();
-  }, [apiBase, expDef.backendId]);
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [apiBase, expDef.backendId, expDef.id]);
 
   const serializedParams = expDef.serializeApiParams(config);
   const serializedParamsKey = JSON.stringify(serializedParams);
 
-  // Compute Theoretical Baseline whenever experiment or parameters change
+  // Compute Theoretical Baseline whenever experiment or parameters change (bounded 3.5s timeout)
   useEffect(() => {
     const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3500);
     const expectedRevision = configRevision;
 
     const calculateBaseline = async () => {
@@ -248,16 +260,20 @@ export default function ExperimentWorkspace() {
         }
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
-          console.warn('Calculation error:', err);
+          console.warn('Using local analytical baseline (remote calculation unavailable):', err);
         }
       } finally {
+        window.clearTimeout(timeoutId);
         if (!controller.signal.aborted) {
           setCalculatingBaseline(false);
         }
       }
     };
     calculateBaseline();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [apiBase, expDef.backendId, serializedParamsKey, configRevision, setCalculatingBaseline, setTheoreticalData]);
 
   // Stopwatch loop
@@ -749,9 +765,20 @@ export default function ExperimentWorkspace() {
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-3">
             <Atom className="w-6 h-6 text-cyan-400" />
-            {metadata?.title || 'Scientific Physics Experiment'}
+            {metadata?.title || expDef.displayTitle}
           </h1>
-          <p className="text-xs text-gray-400 max-w-2xl">{metadata?.theoretical_model_summary}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-gray-400 max-w-2xl">{metadata?.theoretical_model_summary}</p>
+            {loadingMeta && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/10 border border-cyan-500/20 text-cyan-300"
+              >
+                <span className="w-2 h-2 border border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                Syncing server curriculum...
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

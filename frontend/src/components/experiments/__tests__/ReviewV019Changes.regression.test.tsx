@@ -4,6 +4,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ExperimentWorkspace from '../ExperimentWorkspace';
 import LabHistory from '../../../pages/dashboard/LabHistory';
+import ChallengesPage from '../../dashboard/ChallengesPage';
+import AITutorPanel from '../../ai-tutor/AITutorPanel';
 import {
   buildExperimentReportSnapshot,
   buildOfflineHtmlReport,
@@ -242,5 +244,91 @@ describe('Candidate v0.1.9 Review Changes Regression Suite', () => {
     );
     expect(offlineReply).toContain('$$T_0 = 2\\pi\\sqrt{\\frac{L}{g}}$$');
     expect(offlineReply).toContain('Offline Physics Reference Mode');
+  });
+
+  it('returns real MCQs with A/B/C/D options in offline Quiz mode and grades learner answers', async () => {
+    const q1 = buildLocalTutorChatReply(
+      'Give me a multiple-choice question about conservation of momentum',
+      null,
+      'quiz',
+      [],
+    );
+    expect(q1).toContain('[Quiz ID: momentum-1]');
+    expect(q1).toContain('**A)**');
+    expect(q1).toContain('**B)**');
+    expect(q1).toContain('**C)**');
+    expect(q1).toContain('**D)**');
+    expect(q1).toContain('Offline Quiz Mode');
+
+    // Selecting option C grades correctly
+    const gradeCorrect = buildLocalTutorChatReply('C', null, 'quiz', [
+      { role: 'assistant', content: q1 },
+    ]);
+    expect(gradeCorrect).toContain('Correct! Option C');
+    expect(gradeCorrect).toContain('Law of Conservation of Linear Momentum');
+
+    // Follow-up quiz request rotates to momentum-2 instead of repeating momentum-1
+    const q2 = buildLocalTutorChatReply(
+      'Ask another momentum quiz question',
+      null,
+      'quiz',
+      [{ role: 'assistant', content: q1 }],
+    );
+    expect(q2).toContain('[Quiz ID: momentum-2]');
+    expect(q2).toContain('**A)**');
+
+    // Full AITutorPanel integration in Quiz mode when both Anna host and backend fail
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('Offline'))),
+    );
+    render(
+      <MemoryRouter>
+        <AITutorPanel />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Quiz$/i }));
+    const textarea = screen.getByPlaceholderText('Ask me anything...');
+    fireEvent.change(textarea, {
+      target: { value: 'Ask me a multiple-choice question on conservation of momentum' },
+    });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Offline Quiz Mode/i)).toBeTruthy();
+      expect(screen.getByText(/Two carts on a frictionless linear track collide/i)).toBeTruthy();
+      expect(screen.getByText(/Reply with/i)).toBeTruthy();
+    });
+  });
+
+  it('opens Pendulum immediately from Challenges -> Launch Lab even when backend requests hang', async () => {
+    // Simulate hung/unreachable network proxy where fetch never settles on its own
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/challenges']}>
+        <Routes>
+          <Route path="/dashboard/challenges" element={<ChallengesPage />} />
+          <Route path="/dashboard/experiments/:expId" element={<ExperimentWorkspace />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const questTitle = await screen.findByText('Pendulum Period Quest');
+    expect(questTitle).toBeTruthy();
+    const launchButtons = screen.getAllByRole('button', { name: /Launch Lab|Rerun Lab/i });
+    fireEvent.click(launchButtons[0]);
+
+    // Workspace must render immediately using synchronous default curriculum without waiting 15s
+    await waitFor(() => {
+      expect(screen.getByText('Simple Pendulum Harmonic Motion')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /1\. Guide & Objectives/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /2\. Setup Parameters/i })).toBeTruthy();
+      expect(screen.getByText(/T₀ = 2π√\(L \/ g\)/)).toBeTruthy();
+    });
+    expect(screen.queryByText(/Loading scientific experiment curriculum/i)).toBeNull();
   });
 });

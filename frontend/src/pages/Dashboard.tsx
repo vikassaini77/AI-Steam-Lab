@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -14,14 +14,29 @@ import ExperimentsCatalog from '../components/dashboard/ExperimentsCatalog';
 import LeaderboardPage from './dashboard/LeaderboardPage';
 import LabHistory from './dashboard/LabHistory';
 
+import { preloadExperimentWorkspace } from '../lib/preloaders';
+
 const ProfilePage = lazy(() => import('./ProfilePage'));
 const SecurityPage = lazy(() => import('./SecurityPage'));
-const ExperimentWorkspace = lazy(() => import('../components/experiments/ExperimentWorkspace'));
+const ExperimentWorkspace = lazy(preloadExperimentWorkspace);
 
-const SectionLoader = () => (
-  <div className="w-full min-h-[50vh] flex flex-col items-center justify-center space-y-3">
-    <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-    <span className="text-[11px] text-gray-400 uppercase tracking-widest font-mono">Initializing Lab...</span>
+const SectionLoader = ({
+  title = 'Opening Lab Module...',
+  subtitle = 'Preparing interactive controls, physics engine, and visualizers...',
+}: {
+  title?: string;
+  subtitle?: string;
+}) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="w-full min-h-[55vh] flex flex-col items-center justify-center p-6"
+  >
+    <div className="max-w-md w-full bg-[#10101c] border border-cyan-500/20 rounded-2xl p-6 flex flex-col items-center text-center space-y-3 shadow-xl">
+      <div className="w-9 h-9 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+      <span className="text-sm font-bold text-white tracking-wide">{title}</span>
+      <span className="text-xs text-gray-400 font-mono leading-relaxed">{subtitle}</span>
+    </div>
   </div>
 );
 
@@ -58,6 +73,10 @@ interface DashboardProps {
 }
 
 export default function Dashboard({ session }: DashboardProps) {
+  useEffect(() => {
+    preloadExperimentWorkspace().catch(() => {});
+  }, []);
+
   return (
     <DashboardLayout>
       <div className="w-full min-h-screen">
@@ -69,7 +88,14 @@ export default function Dashboard({ session }: DashboardProps) {
             <Route
               path="experiments/:expId"
               element={
-                <Suspense fallback={<SectionLoader />}>
+                <Suspense
+                  fallback={
+                    <SectionLoader
+                      title="Opening Experiment Workspace..."
+                      subtitle="Loading interactive physics simulation, curriculum guide, and measurement tools."
+                    />
+                  }
+                >
                   <ExperimentWorkspace />
                 </Suspense>
               }

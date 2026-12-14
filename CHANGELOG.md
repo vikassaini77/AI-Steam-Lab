@@ -2,7 +2,16 @@
 
 All notable changes to **NeuroLab AI** (`neurolab-ai`, Anna App ID `744`) are documented in this file.
 
-## [0.1.10] - 2026-12-14
+## [0.1.11] - 2026-12-14
+
+### Fixed (Anna App Store v0.1.10 Review Follow-Up)
+- **Offline AI Tutor Quiz Mode (`offlinePhysicsTutor.ts`, `AITutorPanel.tsx`)**:
+  - Added a topic-aware offline physics MCQ bank (`OFFLINE_QUIZ_BANK`) so **Quiz** mode (or explicit MCQ requests) offline returns actual multiple-choice questions with labeled **A–D** choices (including Conservation of Linear Momentum, Pendulum, Free Fall, Projectile, Circular, Harmonic, Energy, and Uncertainty) plus automatic follow-up answer checking (`A`–`D`) and explicit `"Offline Quiz Mode"` labeling.
+- **Challenges -> Launch Lab Delay & Loading Clarity (`ExperimentWorkspace.tsx`, `experimentDefinitions.ts`, `Dashboard.tsx`, `ChallengesPage.tsx`, `preloaders.ts`)**:
+  - Added synchronous default curriculum metadata (`getDefaultExperimentMetadata`) for all 6 experiments so clicking **Launch Lab** renders the interactive lab immediately instead of blocking behind a remote `/api/experiments/metadata/{id}` fetch timeout.
+  - Bounded remote metadata, baseline calculation, and Challenges history requests to a `3500 ms` `AbortController` timeout, added background chunk preloading (`preloadExperimentWorkspace`), and improved loading UI (`"Opening Lab..."`, `"Opening Experiment Workspace..."`, `"Syncing server curriculum..."`).
+
+## [0.1.10] - 2026-12-14 (`c1fa4dd`)
 
 ### Fixed (Anna App Store v0.1.9 Review Follow-Up)
 - **Manual Entry vs. Stopwatch Provenance**:

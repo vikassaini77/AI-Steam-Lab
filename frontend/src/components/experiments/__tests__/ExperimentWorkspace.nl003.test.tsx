@@ -240,6 +240,11 @@ describe('NL-003 ExperimentWorkspace Export & Cloud/Local Sync Tests', () => {
     // Export Report PDF with 1 trial
     fireEvent.click(screen.getByRole('button', { name: /Export Report PDF/i }));
     await waitFor(() => expect(reportPayloads.length).toBe(1));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: /Export Report PDF/i }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
     const snap1 = reportPayloads[0].report_snapshot as Record<string, unknown>;
     const stats1 = snap1.experimental_statistics as Record<string, unknown>;
     expect(snap1.recorded_trials).toEqual([1.201]);

@@ -1,14 +1,31 @@
 # Anna App Store Review Response — NeuroLab AI (`App ID: 744`, `neurolab-ai`)
 
-**Reviewed Version:** `0.1.9` (Follow-up to `0.1.8`)  
-**Target Resubmission Version:** `0.1.10`  
+**Reviewed Version:** `0.1.10`  
+**Target Resubmission Version:** `0.1.11`  
 **Review Evidence Directory:** `review-evidence/`
 
-Thank you to the Anna App Store review team for retesting `v0.1.9` and sharing clear reproduction evidence (`NeuroLab-AI-v0.1.9-Review-EN.pdf`). All three required changes from the December 7 evaluation — plus offline/host-runtime AI Tutor resilience — have been resolved and verified against the built production UI bundle in offline mode.
+Thank you to the Anna App Store review team for retesting `v0.1.10` and confirming the Pendulum measurement and manual vs. stopwatch provenance fixes. Both remaining items from the `v0.1.10` review have been resolved and verified against the rebuilt UI bundle in offline mode:
 
 ---
 
-## December 7 (`v0.1.9` -> `v0.1.10`) Requested Changes Response
+## `v0.1.10` -> `v0.1.11` Review Response
+
+### 1. Offline AI Tutor Quiz Mode Returns Multiple-Choice Questions (A–D)
+> **Status:** Resolved & Verified (`review-evidence/screenshots/13-ai-tutor-offline-quiz-mcq.png`, `ReviewV019Changes.regression.test.tsx`)
+
+- When both the Anna Host Agent and cloud LLM backend are unavailable and **Quiz** mode is selected (or a learner asks for a quiz/MCQ), `AITutorPanel` now returns topic-matched multiple-choice questions (`OFFLINE_QUIZ_BANK`, including Conservation of Linear Momentum / Collisions `momentum-1` & `momentum-2`, Pendulum, Free Fall, Projectile, Circular, Harmonic, Energy, and Uncertainty) with **A / B / C / D** choices and an explicit **`Offline Quiz Mode`** notice instead of a general formula summary.
+- Replying with **A**, **B**, **C**, or **D** grades the choice locally with step-by-step KaTeX derivations.
+
+### 2. Eliminated `Challenges -> Pendulum Period Quest -> Launch Lab` ~15s Delay & Clarified Loading States
+> **Status:** Resolved & Verified (`review-evidence/screenshots/12-challenges-launch-lab-instant.png`, `ReviewV019Changes.regression.test.tsx`)
+
+- **Root Cause**: `ExperimentWorkspace` previously initialized `metadata` to `null` and blocked the entire workspace behind `"Loading scientific experiment curriculum..."` until `/api/experiments/metadata/{id}` settled or timed out (~15s in restricted/offline environments).
+- **Fix**: Added synchronous default curriculum metadata (`getDefaultExperimentMetadata`) for all 6 experiments, preloaded the workspace chunk on `Dashboard` / `ChallengesPage` mount and button hover, bounded background metadata/baseline/history fetches to `3500 ms`, added an `"Opening Lab..."` spinner state on `Launch Lab`, and added clear non-blocking `"Opening Experiment Workspace..."` / `"Syncing server curriculum..."` indicators. Measured Launch Lab time offline in Chromium: **`410 ms`**.
+
+---
+
+## Prior (`v0.1.9` -> `v0.1.10`) Changes Response
+**Previous Reviewed Version:** `0.1.9` -> **`0.1.10`** (`c1fa4dd`)
 
 ### 1. Direct-Entry Values Identified as Manual Entries (Not Stopwatch Trials)
 > **Status:** Resolved & Verified (`review-evidence/screenshots/09-manual-trials-provenance.png`, `ReviewV019Changes.regression.test.tsx`, `test_nl004_manual_provenance_and_pdf.py`)

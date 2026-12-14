@@ -1078,3 +1078,178 @@ export const EXPERIMENT_DEFINITIONS: Record<CanonicalExperimentId, ExperimentDef
 export function getExperimentDefinition(rawId?: string): ExperimentDefinition {
   return EXPERIMENT_DEFINITIONS[normalizeExperimentId(rawId)];
 }
+
+export interface DefaultExperimentMetadata {
+  id: string;
+  title: string;
+  category: string;
+  tier: string;
+  time_estimate: string;
+  learning_objectives: string[];
+  required_materials: string[];
+  instructions: string[];
+  theoretical_model_summary: string;
+  governing_equations: string[];
+  small_angle_approximation_note?: string;
+  assumptions: string[];
+  limitations: string[];
+  measurement_modes: string[];
+  units: Record<string, string>;
+}
+
+const DEFAULT_METADATA_BY_ID: Record<CanonicalExperimentId, DefaultExperimentMetadata> = {
+  pendulum: {
+    id: 'pendulum',
+    title: 'Simple Pendulum Harmonic Motion',
+    category: 'Oscillations & Waves',
+    tier: 'Beginner',
+    time_estimate: '15 min',
+    learning_objectives: [
+      'Measure oscillation periods experimentally using the built-in stopwatch, manual entry, or webcam motion tracking.',
+      'Compare measured period T against T₀ = 2π√(L/g) across string lengths and planetary gravity presets.',
+      'Verify that small-angle oscillation period is independent of pendulum bob mass.',
+    ],
+    required_materials: ['Pendulum bob & light non-stretchable string', 'Ruler or tape measure', 'Stopwatch or webcam'],
+    instructions: [
+      'Review the governing equations and small-angle assumption below.',
+      'Configure String Length L, Gravity g, and initial Release Angle θ₀ in Step 2.',
+      'Record one or more oscillation period trials via Stopwatch, Manual Entry, or Webcam CV in Step 3.',
+      'Compute Error Analysis in Step 4 and inspect Sample SD/SE (available when n ≥ 2 trials).',
+    ],
+    theoretical_model_summary: 'For small angles, a simple pendulum undergoes near-simple harmonic motion with period T₀ = 2π√(L/g).',
+    governing_equations: [
+      'T₀ = 2π√(L / g)',
+      'T(θ₀) ≈ T₀ [1 + (1/16)θ₀² + (11/3072)θ₀⁴]',
+    ],
+    small_angle_approximation_note:
+      'T₀ = 2π√(L/g) uses sin(θ) ≈ θ (accurate within ~0.5% for θ₀ ≤ 15°); larger angles apply Borda finite-amplitude correction.',
+    assumptions: ['Massless inextensible string', 'Negligible air drag and pivot friction'],
+    limitations: ['Timing reaction jitter or manual entry rounding affects short periods'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { length: 'm', gravity: 'm/s²', period: 's' },
+  },
+  free_fall: {
+    id: 'free_fall',
+    title: 'Free Fall & Gravitational Kinematics',
+    category: 'Gravitation & Kinematics',
+    tier: 'Beginner',
+    time_estimate: '15 min',
+    learning_objectives: [
+      'Verify uniform gravitational acceleration from drop height h and measured time to impact t.',
+      'Test the mass-independence of ideal vacuum free fall while observing PE = mgh and KE = ½mv² energy scaling.',
+    ],
+    required_materials: ['Object to drop from measured height h', 'Meter stick', 'Timer or webcam'],
+    instructions: [
+      'Select Drop Height h (m), Gravity g (m/s²), and Object Mass m (kg) in Step 2.',
+      'Measure time to impact in Step 3 across repeated drop trials.',
+      'Compute Error Analysis in Step 4 to compare observed fall duration against t = √(2h/g).',
+    ],
+    theoretical_model_summary: 'Vacuum free fall from rest under uniform gravity g obeys y(t) = h − ½gt², t = √(2h/g), and v = √(2gh).',
+    governing_equations: [
+      'y(t) = h − ½ g t²',
+      'v(t) = g t',
+      't = √(2h / g)',
+      'v = √(2gh)',
+    ],
+    assumptions: ['Object released from rest (v₀ = 0)', 'Uniform gravity and zero air resistance'],
+    limitations: ['Aerodynamic drag slows light/wide objects in air; human release latency adds ~0.1–0.2 s'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { height: 'm', gravity: 'm/s²', time: 's', velocity: 'm/s' },
+  },
+  projectile_motion: {
+    id: 'projectile_motion',
+    title: '2D Projectile Motion & Ballistic Range',
+    category: 'Classical Mechanics',
+    tier: 'Intermediate',
+    time_estimate: '20 min',
+    learning_objectives: [
+      'Analyze independent horizontal uniform motion and vertical constant-gravity acceleration.',
+      'Compare measured horizontal range R against vacuum trajectory predictions.',
+    ],
+    required_materials: ['Projectile launcher', 'Meter tape', 'Protractor or inclinometer'],
+    instructions: [
+      'Configure initial launch speed v₀, launch angle θ₀, elevation y₀, and gravity g in Step 2.',
+      'Record measured landing range trials (m) in Step 3.',
+      'Compare experimental mean range and percentage error against the ballistic trajectory in Step 4.',
+    ],
+    theoretical_model_summary: '2D motion under constant downward gravity without air drag produces a parabolic trajectory.',
+    governing_equations: ['x(t) = v₀ cos(θ₀) t', 'y(t) = y₀ + v₀ sin(θ₀) t − ½ g t²'],
+    assumptions: ['Flat horizontal landing plane (y = 0)', 'Zero aerodynamic drag or wind shear'],
+    limitations: ['Air drag shortens range significantly at high speeds'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { velocity: 'm/s', angle: 'deg', range: 'm' },
+  },
+  circular_motion: {
+    id: 'circular_motion',
+    title: 'Uniform Circular Motion & Centripetal Force',
+    category: 'Rotational Dynamics',
+    tier: 'Intermediate',
+    time_estimate: '15 min',
+    learning_objectives: [
+      'Relate orbital radius r and tangential speed v to centripetal acceleration a_c = v²/r.',
+      'Measure revolution periods T and compare against T = 2πr/v.',
+    ],
+    required_materials: ['Rotating tether / turntable', 'Ruler', 'Stopwatch'],
+    instructions: [
+      'Set orbit radius r, tangential speed v, and rotating mass m in Step 2.',
+      'Record one or more orbital period trials in Step 3.',
+      'Compute error statistics in Step 4.',
+    ],
+    theoretical_model_summary: 'Uniform circular motion maintains constant speed while radially inward acceleration a_c = v²/r curves velocity.',
+    governing_equations: ['T = 2πr / v', 'a_c = v² / r', 'F_c = m v² / r'],
+    assumptions: ['Constant tangential speed and fixed radius'],
+    limitations: ['Elastic string stretch increases effective radius at high rotation speeds'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { radius: 'm', speed: 'm/s', period: 's' },
+  },
+  harmonic_motion: {
+    id: 'harmonic_motion',
+    title: 'Simple Harmonic Motion (Spring-Mass)',
+    category: 'Oscillations & Waves',
+    tier: 'Intermediate',
+    time_estimate: '15 min',
+    learning_objectives: [
+      'Verify Hooke’s Law restoring force F = −kx and spring-mass period T₀ = 2π√(m/k).',
+      'Observe periodic energy exchange between elastic potential energy and kinetic energy.',
+    ],
+    required_materials: ['Helical spring', 'Calibrated masses', 'Stopwatch or motion sensor'],
+    instructions: [
+      'Configure spring stiffness k, attached mass m, amplitude A, and damping b in Step 2.',
+      'Measure oscillation periods in Step 3.',
+      'Review theoretical vs. experimental statistics in Step 4.',
+    ],
+    theoretical_model_summary: 'An ideal Hooke spring-mass system oscillates sinusoidally with period T₀ = 2π√(m/k).',
+    governing_equations: ['F_s = −k x', 'T₀ = 2π√(m / k)'],
+    assumptions: ['Linear spring obeying Hooke’s law', 'Massless spring'],
+    limitations: ['Finite spring mass and coil internal damping slightly lengthen physical periods'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { springK: 'N/m', mass: 'kg', period: 's' },
+  },
+  collision_momentum: {
+    id: 'collision_momentum',
+    title: '1D Linear Collision & Momentum Conservation',
+    category: 'Impulse & Momentum',
+    tier: 'Advanced',
+    time_estimate: '20 min',
+    learning_objectives: [
+      'Verify conservation of total linear momentum P = m_A v_A + m_B v_B across elastic and inelastic collisions.',
+      'Compare kinetic energy outcomes between elastic and perfectly inelastic regimes.',
+    ],
+    required_materials: ['Low-friction air track & carts', 'Mass weights', 'Photogates or tracker'],
+    instructions: [
+      'Select Elastic or Inelastic mode alongside cart masses and initial velocities in Step 2.',
+      'Record observed total post-collision momentum trials in Step 3.',
+      'Evaluate momentum conservation agreement in Step 4.',
+    ],
+    theoretical_model_summary: 'Without external horizontal forces, total system linear momentum stays constant during impact.',
+    governing_equations: ['P = m_A v_A + m_B v_B', 'KE = ½ m_A v_A² + ½ m_B v_B²'],
+    assumptions: ['Isolated horizontal 1D track', 'Zero external friction during collision'],
+    limitations: ['Track rolling resistance reduces measured post-collision momentum slightly'],
+    measurement_modes: ['manual', 'cv_derived'],
+    units: { momentum: 'kg·m/s', mass: 'kg', velocity: 'm/s' },
+  },
+};
+
+export function getDefaultExperimentMetadata(rawId?: string): DefaultExperimentMetadata {
+  return DEFAULT_METADATA_BY_ID[normalizeExperimentId(rawId)];
+}

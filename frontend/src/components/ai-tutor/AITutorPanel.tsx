@@ -318,11 +318,12 @@ export default function AITutorPanel() {
     setIsTyping(true);
     abortControllerRef.current = new AbortController();
 
+    const formattedHistory = historyToUse.map(msg => ({
+      role: msg.sender === 'ai' ? 'assistant' : 'user',
+      content: msg.text
+    }));
+
     try {
-      const formattedHistory = historyToUse.map(msg => ({
-        role: msg.sender === 'ai' ? 'assistant' : 'user',
-        content: msg.text
-      }));
 
       let experimentState = null;
       try {
@@ -452,7 +453,12 @@ export default function AITutorPanel() {
         } catch {
           /* ignore */
         }
-        const fallbackReply = buildLocalTutorChatReply(userPrompt, expState, selectedMode);
+        const fallbackReply = buildLocalTutorChatReply(
+          userPrompt,
+          expState,
+          selectedMode,
+          formattedHistory,
+        );
         if (targetAiMessageId) {
           updateMessage(activeChatId, targetAiMessageId, fallbackReply);
         } else {

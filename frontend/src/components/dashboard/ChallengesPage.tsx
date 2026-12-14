@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, Zap } from "lucide-react";
+import { CheckCircle2, Loader2, Zap } from "lucide-react";
 import { getApiBaseUrl, getAuthHeaders } from "../../lib/api";
+import { preloadExperimentWorkspace } from "../../lib/preloaders";
 
 interface UserHistoryItem {
   id?: string;
@@ -82,14 +83,21 @@ function ChallengesPage() {
   const navigate = useNavigate();
   const [history, setHistory] = useState<UserHistoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [launchingExpId, setLaunchingExpId] = useState<string | null>(null);
 
   useEffect(() => {
+    preloadExperimentWorkspace().catch(() => {});
     let isMounted = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3500);
     const fetchHistory = async () => {
       try {
         const apiBase = getApiBaseUrl();
         const headers = await getAuthHeaders();
-        const res = await fetch(`${apiBase}/api/experiments/history`, { headers });
+        const res = await fetch(`${apiBase}/api/experiments/history`, {
+          headers,
+          signal: controller.signal,
+        });
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
@@ -97,14 +105,27 @@ function ChallengesPage() {
           }
         }
       } catch (err) {
-        console.warn("Failed to load user history for challenges:", err);
+        if ((err as Error)?.name !== 'AbortError') {
+          console.warn("Failed to load user history for challenges:", err);
+        }
       } finally {
+        window.clearTimeout(timeoutId);
         if (isMounted) setLoading(false);
       }
     };
     fetchHistory();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, []);
+
+  const handleLaunchQuest = (expId: string) => {
+    setLaunchingExpId(expId);
+    preloadExperimentWorkspace().catch(() => {});
+    navigate(`/dashboard/experiments/${expId}`);
+  };
 
   const completedExpTypes = new Set(
     history.map(h => (h.experiment_type || h.type || '').toLowerCase()).filter(Boolean)
@@ -169,14 +190,26 @@ function ChallengesPage() {
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={() => navigate(`/dashboard/experiments/${q.expId}`)}
-                  className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
+                  disabled={launchingExpId === q.expId}
+                  onMouseEnter={() => {
+                    preloadExperimentWorkspace().catch(() => {});
+                  }}
+                  onFocus={() => {
+                    preloadExperimentWorkspace().catch(() => {});
+                  }}
+                  onClick={() => handleLaunchQuest(q.expId)}
+                  className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all inline-flex items-center gap-1.5 ${
                     isCompleted
                       ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30'
                       : 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/10'
                   }`}
                 >
-                  {isCompleted ? 'Rerun Lab' : 'Launch Lab'}
+                  {launchingExpId === q.expId && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {launchingExpId === q.expId
+                    ? 'Opening Lab...'
+                    : isCompleted
+                      ? 'Rerun Lab'
+                      : 'Launch Lab'}
                 </motion.button>
               </div>
             </motion.div>
